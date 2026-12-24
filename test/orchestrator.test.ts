@@ -206,6 +206,40 @@ describe('Orchestrator', () => {
     orchestrator.dispose()
   })
 
+  it('applies window-ratio thresholds resolved from contextWindow and ignores the overridden token values', async () => {
+    const { session, guard } = await managedSession('orchestrator-ratio-window')
+    appendRichTurn(session, 1, 4000)
+    appendRichTurn(session, 2, 30)
+    session.append('turn/start', { turn: 3 })
+
+    const harness = createHarness(1_000_000)
+    const orchestrator = makeOrchestrator(harness.ctx, guard, {
+      solverRules: {
+        ...RULES,
+        // These absolute values would prevent folding if ratios did not win.
+        lod0PrebakeTokens: 999_999_999,
+        lod0ReplaceTokens: 1_000_000_000,
+        lod0PrebakeRatio: 0.00002,
+        lod0ReplaceRatio: 0.00005,
+      },
+    })
+    orchestrator.attach(harness.ctx)
+    try {
+      await harness.preStep(session)
+      const events: any[] = await session.readEvents()
+      const folds = events.filter(event => event.data?.source?.kind === 'ctxlod-lod1')
+      expect(folds).toHaveLength(1)
+      expect(folds[0].data.source.level).toBe(1)
+      expect(orchestrator.effectiveRulesFor(session)).toMatchObject({
+        lod0PrebakeTokens: 20,
+        lod0ReplaceTokens: 50,
+        emergencyCeilingRatio: 0.85,
+      })
+    } finally {
+      orchestrator.dispose()
+    }
+  })
+
   it('protects open/[From-Agent] turns and only delegated-subagent Fork first turns; human Fork first turn folds', async () => {
     const open = await managedSession('orchestrator-open')
     appendRichTurn(open.session, 1, 4000)

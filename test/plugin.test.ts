@@ -176,12 +176,12 @@ describe('Cordis host entry', () => {
       { prebakeRatio: 0.6 },
       { breathingTargetRatio: 0.9 },
       { brickTargetTokens: 4_096 },
-      { lod0PrebakeTokens: 0 },
-      { lod1ReplaceTokens: -1 },
-      { lod2PlusPrebakeTokens: Number.NaN },
-      { lod0PrebakeTokens: 200_001, lod0ReplaceTokens: 200_000 },
-      { lod1PrebakeTokens: 100_001, lod1ReplaceTokens: 100_000 },
-      { lod2PlusPrebakeTokens: 50_001, lod2PlusReplaceTokens: 50_000 },
+      { lod0PrebakeRatio: 0, lod0PrebakeTokens: 0 },
+      { lod1ReplaceRatio: 0, lod1ReplaceTokens: -1 },
+      { lod2PlusPrebakeRatio: 0, lod2PlusPrebakeTokens: Number.NaN },
+      { lod0PrebakeRatio: 0, lod0ReplaceRatio: 0, lod0PrebakeTokens: 200_001, lod0ReplaceTokens: 200_000 },
+      { lod1PrebakeRatio: 0, lod1ReplaceRatio: 0, lod1PrebakeTokens: 100_001, lod1ReplaceTokens: 100_000 },
+      { lod2PlusPrebakeRatio: 0, lod2PlusReplaceRatio: 0, lod2PlusPrebakeTokens: 50_001, lod2PlusReplaceTokens: 50_000 },
       { emergencyCeilingRatio: 1.2 },
       { lodMeterHeightPx: 7 },
       { lodMeterHeightPx: 49 },
@@ -195,6 +195,59 @@ describe('Cordis host entry', () => {
       expect(rejected.tools).toEqual([])
       expect(rejected.sections).toEqual([])
     }
+  })
+
+  it('accepts contextWindow ratio thresholds and validates ratio ranges and pair ordering', () => {
+    const acceptedRatios = createPluginContext()
+    expect(() => apply(acceptedRatios.ctx, {
+      lod0PrebakeRatio: 0.2,
+      lod0ReplaceRatio: 0.3,
+      lod1PrebakeRatio: 0.1,
+      lod1ReplaceRatio: 0.15,
+      lod2PlusPrebakeRatio: 0.05,
+      lod2PlusReplaceRatio: 0.075,
+      turnSummaryThresholdRatio: 0.1,
+      // Valid absolute values that the ratio counterparts must override.
+      lod0PrebakeTokens: 1_000_000,
+      lod0ReplaceTokens: 2_000_000,
+    })).not.toThrow()
+    acceptedRatios.ctx.dispose()
+
+    for (const config of [
+      { lod0PrebakeRatio: -0.1 },
+      { lod0ReplaceRatio: 1.2 },
+      { lod1PrebakeRatio: Number.NaN },
+      { lod1ReplaceRatio: Number.POSITIVE_INFINITY },
+      { lod2PlusPrebakeRatio: '0.05' },
+      { lod2PlusReplaceRatio: true },
+      { turnSummaryThresholdRatio: -1 },
+      { turnSummaryThresholdRatio: 1.1 },
+      { lod0PrebakeRatio: 0.4, lod0ReplaceRatio: 0.3 },
+      { lod1PrebakeRatio: 0.2, lod1ReplaceRatio: 0.1 },
+    ]) {
+      const rejected = createPluginContext()
+      expect(() => apply(rejected.ctx, config as never)).toThrow(RangeError)
+      expect(rejected.tools).toEqual([])
+      expect(rejected.sections).toEqual([])
+    }
+  })
+
+  it('disables an individual ratio when it is explicitly 0 and falls back to its token threshold', () => {
+    const disabled = createPluginContext()
+    expect(() => apply(disabled.ctx, {
+      lod0PrebakeRatio: 0,
+      lod0ReplaceRatio: 0,
+      lod0PrebakeTokens: 12_000,
+      lod0ReplaceTokens: 24_000,
+    })).not.toThrow()
+    disabled.ctx.dispose()
+
+    const invalidTokenWhileDisabled = createPluginContext()
+    expect(() => apply(invalidTokenWhileDisabled.ctx, {
+      lod0PrebakeRatio: 0,
+      lod0PrebakeTokens: 0,
+    })).toThrow(RangeError)
+    invalidTokenWhileDisabled.ctx.dispose()
   })
 
   it('registers the read-only experiment tool only when enableExpTools is true', () => {
@@ -378,7 +431,7 @@ describe('Cordis host entry', () => {
     expect(en.meta.description.length).toBeGreaterThan(20)
   })
 
-  it('exports a native Schemastery schema covering all thirteen public options with live metadata', () => {
+  it('exports a native Schemastery schema covering all twenty public options with live metadata', () => {
     const schema = Config as any
     expect(schema[Symbol.for('schemastery')]).toBe(true)
     expect(schema.type).toBe('object')
@@ -387,9 +440,12 @@ describe('Cordis host entry', () => {
     const root = json.refs[String(json.uid)]
     const keys = Object.keys(root.dict).sort()
     expect(keys).toEqual([
-      'emergencyCeilingRatio', 'enableExpTools', 'lod0PrebakeTokens', 'lod0ReplaceTokens',
-      'lod1PrebakeTokens', 'lod1ReplaceTokens', 'lod2PlusPrebakeTokens', 'lod2PlusReplaceTokens',
-      'lodMeterHeightPx', 'mode', 'summaryModel', 'summaryProvider', 'turnSummaryThresholdTokens',
+      'emergencyCeilingRatio', 'enableExpTools',
+      'lod0PrebakeRatio', 'lod0PrebakeTokens', 'lod0ReplaceRatio', 'lod0ReplaceTokens',
+      'lod1PrebakeRatio', 'lod1PrebakeTokens', 'lod1ReplaceRatio', 'lod1ReplaceTokens',
+      'lod2PlusPrebakeRatio', 'lod2PlusPrebakeTokens', 'lod2PlusReplaceRatio', 'lod2PlusReplaceTokens',
+      'lodMeterHeightPx', 'mode', 'summaryModel', 'summaryProvider',
+      'turnSummaryThresholdRatio', 'turnSummaryThresholdTokens',
     ])
     for (const key of keys) {
       const node = json.refs[String(root.dict[key])]
@@ -403,11 +459,21 @@ describe('Cordis host entry', () => {
       lod1PrebakeTokens: 75_000, lod1ReplaceTokens: 100_000,
       lod2PlusPrebakeTokens: 35_000, lod2PlusReplaceTokens: 50_000,
       turnSummaryThresholdTokens: 80_000, emergencyCeilingRatio: 0.85,
+      lod0PrebakeRatio: 0.225, lod0ReplaceRatio: 0.3,
+      lod1PrebakeRatio: 0.1125, lod1ReplaceRatio: 0.15,
+      lod2PlusPrebakeRatio: 0.0525, lod2PlusReplaceRatio: 0.075,
+      turnSummaryThresholdRatio: 0.12,
       lodMeterHeightPx: 16,
     })
     expect(parsed.lod0PrebakeTokens).toBeTypeOf('number')
     const ratio = json.refs[String(root.dict.emergencyCeilingRatio)].meta
     expect(ratio).toMatchObject({ min: 0, max: 1, default: 0.85 })
+    expect(json.refs[String(root.dict.lod0PrebakeRatio)].meta).toMatchObject({
+      min: 0, max: 1, default: 0.225,
+    })
+    expect(json.refs[String(root.dict.turnSummaryThresholdRatio)].meta).toMatchObject({
+      min: 0, max: 1, default: 0.12,
+    })
     expect(json.refs[String(root.dict.lod1PrebakeTokens)].meta.min).toBe(1)
     expect(json.refs[String(root.dict.lodMeterHeightPx)].meta).toMatchObject({
       min: 8, max: 48, default: 16, step: 1,
@@ -425,8 +491,10 @@ describe('Cordis host entry', () => {
     expect(client).toContain('高级与实验开关组')
     for (const key of [
       'mode', 'summaryProvider', 'summaryModel', 'enableExpTools',
-      'lod0PrebakeTokens', 'lod0ReplaceTokens', 'lod1PrebakeTokens', 'lod1ReplaceTokens',
-      'lod2PlusPrebakeTokens', 'lod2PlusReplaceTokens', 'turnSummaryThresholdTokens', 'emergencyCeilingRatio',
+      'lod0PrebakeTokens', 'lod0PrebakeRatio', 'lod0ReplaceTokens', 'lod0ReplaceRatio',
+      'lod1PrebakeTokens', 'lod1PrebakeRatio', 'lod1ReplaceTokens', 'lod1ReplaceRatio',
+      'lod2PlusPrebakeTokens', 'lod2PlusPrebakeRatio', 'lod2PlusReplaceTokens', 'lod2PlusReplaceRatio',
+      'turnSummaryThresholdTokens', 'turnSummaryThresholdRatio', 'emergencyCeilingRatio',
       'lodMeterHeightPx',
     ]) expect(client, key).toContain("'" + key + "'")
     expect(client).toContain('摘要 Provider 与摘要 Model 必须成对填写或成对留空')

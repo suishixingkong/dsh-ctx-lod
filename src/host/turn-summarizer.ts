@@ -52,7 +52,7 @@ import {
 import { backoffDelayMs, failureToError, isRetryable, waitForRetry } from './baker.js'
 import { safeAppendLodRecord, type AppendRecord, type GuardLogger, type SessionGuard } from './guard.js'
 import { runHotPrefixSummary } from './hot-prefix.js'
-import { DEFAULT_SOLVER_RULES } from '../core/solver.js'
+import { DEFAULT_SOLVER_RULES, type SolverRules } from '../core/solver.js'
 import { discoverForkPeers, inheritForkLodRecords, type ForkLookup, type ForkPeer } from './fork-inheritance.js'
 import { registerBackgroundTaskProvider } from './task-registry.js'
 import { UsageLedger, type RecallUsageCategory, type RecallUsageLedger } from './usage-ledger.js'
@@ -101,6 +101,8 @@ export interface TurnSummarizerOptions {
   readonly thresholdTokens?: number
   /** LOD0 original-text pre-bake line (default 150_000) used by step/end segment detection. */
   readonly lod0PrebakeTokens?: number
+  /** Per-session thresholds resolved from the routed model contextWindow (ratio rules). */
+  readonly getRules?: (session: Session) => SolverRules | undefined
   /** Minimum original raw tokens a new interim segment must cover (default 50_000). */
   readonly minSegmentRawTokens?: number
   readonly maxRetries?: number
@@ -375,6 +377,7 @@ export class TurnSummarizer implements Lod1BrickSource {
   private readonly getCalibrator: ((session: Session) => Pick<TokenCalibrator, 'priceText'> | undefined) | undefined
   private readonly thresholdTokens: number
   private readonly lod0PrebakeTokens: number
+  private readonly getRules: ((session: Session) => SolverRules | undefined) | undefined
   private readonly minSegmentRawTokens: number
   private readonly maxRetries: number
   private readonly retryBaseDelayMs: number
@@ -406,6 +409,7 @@ export class TurnSummarizer implements Lod1BrickSource {
     this.getCalibrator = options.getCalibrator
     this.thresholdTokens = options.thresholdTokens ?? DEFAULT_NON_BODY_SUMMARY_THRESHOLD
     this.lod0PrebakeTokens = options.lod0PrebakeTokens ?? DEFAULT_SOLVER_RULES.lod0PrebakeTokens
+    this.getRules = options.getRules
     this.minSegmentRawTokens = options.minSegmentRawTokens ?? DEFAULT_MIN_SEGMENT_RAW_TOKENS
     this.maxRetries = options.maxRetries ?? DEFAULT_TURN_SUMMARY_MAX_RETRIES
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS
@@ -445,6 +449,14 @@ export class TurnSummarizer implements Lod1BrickSource {
     this.listeners.push(ctx.on('session/disposed', (session) => {
       this.cancelSession(String(session.id))
     }))
+  }
+
+  private lod0PrebakeTokensFor(session: Session): number {
+    return this.getRules?.(session)?.lod0PrebakeTokens ?? this.lod0PrebakeTokens
+  }
+
+  private turnSummaryThresholdFor(session: Session): number {
+    return this.getRules?.(session)?.turnSummaryThresholdTokens ?? this.thresholdTokens
   }
 
   private scheduleEvent(session: Session, event: SessionEvent): void {
@@ -860,7 +872,7 @@ export class TurnSummarizer implements Lod1BrickSource {
     const priceText = calibrator === undefined ? estimateTokens : (text: string): number => calibrator.priceText(text)
     // Rule B: only this open turn's own unfolded raw volume may trigger an
     // interim segment. Older closed turns never lend their tokens here.
-    if (countOpenTurnUnfoldedRawTokens(events, surfaceNodes, open.startSeq, priceText) < this.lod0PrebakeTokens) return
+    if (countOpenTurnUnfoldedRawTokens(events, surfaceNodes, open.startSeq, priceText) < this.lod0PrebakeTokensFor(session)) return
     const segments = this.segmentsForTurn(state, open.startSeq).filter(segment => segment.record.status !== 'failed')
     const latest = segments[segments.length - 1]
     if (latest !== undefined) {
@@ -1012,7 +1024,7 @@ export class TurnSummarizer implements Lod1BrickSource {
         ...(session.header?.cwd === undefined ? {} : { cwd: session.header.cwd }),
       })
       const measurement = measureTurnNonBodyTokens(events, range.startSeq, range.endSeq)
-      const needsTurnSummary = measurement.nonBodyTokens > this.thresholdTokens
+      const needsTurnSummary = measurement.nonBodyTokens > this.turnSummaryThresholdFor(session)
       const record: Lod1BrickRecord = {
         schemaVersion: 1,
         turnStartSeq: range.startSeq,
@@ -1181,7 +1193,7 @@ export class TurnSummarizer implements Lod1BrickSource {
     let tailUsage: TurnSummaryUsageRecord | undefined
     let tailDuration: number | undefined
     let tailRoute: TurnSummaryRecord['route']
-    if (tailNonBodyTokens > this.thresholdTokens) {
+    if (tailNonBodyTokens > this.turnSummaryThresholdFor(job.session)) {
       const tailPrompt = buildSelfSummaryPrompt({
         hasPrev: true,
         isTurnEnd: true,

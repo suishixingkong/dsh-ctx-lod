@@ -13,12 +13,19 @@ const DEFAULTS = {
   mode: 'default',
   enableExpTools: false,
   lod0PrebakeTokens: 150_000,
+  lod0PrebakeRatio: 0.225,
   lod0ReplaceTokens: 200_000,
+  lod0ReplaceRatio: 0.3,
   lod1PrebakeTokens: 75_000,
+  lod1PrebakeRatio: 0.1125,
   lod1ReplaceTokens: 100_000,
+  lod1ReplaceRatio: 0.15,
   lod2PlusPrebakeTokens: 35_000,
+  lod2PlusPrebakeRatio: 0.0525,
   lod2PlusReplaceTokens: 50_000,
+  lod2PlusReplaceRatio: 0.075,
   turnSummaryThresholdTokens: 80_000,
+  turnSummaryThresholdRatio: 0.12,
   emergencyCeilingRatio: 0.85,
   lodMeterHeightPx: 16,
 }
@@ -142,8 +149,16 @@ describe('v1.1 visual config form validation', () => {
   })
 
   it('compares a single-sided threshold edit against the schema default of the omitted side', async () => {
-    const { lod0ReplaceTokens: _omitted, ...withoutReplace } = DEFAULTS
+    const {
+      lod0ReplaceTokens: _omitted,
+      lod0PrebakeRatio: _preRatio,
+      lod0ReplaceRatio: _replaceRatio,
+      ...withoutReplace
+    } = DEFAULTS
     const ui = createConfigUi({ ...withoutReplace })
+    // Explicitly disable ratio mode for LOD0 so the token pair is active.
+    ui.change('lod0PrebakeRatio', '0')
+    ui.change('lod0ReplaceRatio', '0')
     ui.change('lod0PrebakeTokens', '250000')
     expect(ui.saveButton().props.disabled).toBe(true)
     expect(ui.text()).toContain('lod0PrebakeTokens 不得大于 lod0ReplaceTokens')
@@ -191,6 +206,52 @@ describe('v1.1 visual config form validation', () => {
       rejected.change('lodMeterHeightPx', invalid)
       expect(rejected.saveButton().props.disabled, invalid).toBe(true)
       expect(rejected.text()).toMatch(/LOD 计量条高度（px）：(?:必须不小于 8|必须不大于 48|必须是整数)/)
+    }
+  })
+
+  it('ships active ratio defaults, supports 0 to disable them, and validates the active threshold pair', async () => {
+    const overridden = createConfigUi({
+      ...DEFAULTS,
+      lod0PrebakeTokens: 250_000,
+      lod0ReplaceTokens: 200_000,
+    })
+    // Mark the form dirty without disturbing the active default ratio pair.
+    overridden.change('lodMeterHeightPx', '20')
+    expect(overridden.saveButton().props.disabled).toBe(false)
+
+    const ui = createConfigUi({ ...DEFAULTS })
+    ui.change('lod0PrebakeRatio', '0.4')
+    ui.change('lod0ReplaceRatio', '0.3')
+    expect(ui.saveButton().props.disabled).toBe(true)
+    expect(ui.text()).toContain('lod0PrebakeRatio 不得大于 lod0ReplaceRatio')
+
+    ui.change('lod0ReplaceRatio', '0.5')
+    expect(ui.saveButton().props.disabled).toBe(false)
+    expect((await ui.save()).ops).toEqual(expect.arrayContaining([
+      { op: 'set', path: ['lod0PrebakeRatio'], value: 0.4 },
+      { op: 'set', path: ['lod0ReplaceRatio'], value: 0.5 },
+    ]))
+
+    const tokenMode = createConfigUi({
+      ...DEFAULTS,
+      lod0PrebakeTokens: 250_000,
+      lod0ReplaceTokens: 200_000,
+      lod0PrebakeRatio: 0,
+      lod0ReplaceRatio: 0,
+    })
+    expect(tokenMode.saveButton().props.disabled).toBe(true)
+    expect(tokenMode.text()).toContain('lod0PrebakeTokens 不得大于 lod0ReplaceTokens')
+    tokenMode.change('lod0ReplaceTokens', '300000')
+    expect(tokenMode.saveButton().props.disabled).toBe(false)
+
+    const disabled = createConfigUi({ ...DEFAULTS })
+    disabled.change('lod0ReplaceRatio', '0')
+    expect(disabled.saveButton().props.disabled).toBe(false)
+
+    for (const invalid of ['-0.1', '1.01']) {
+      const rejected = createConfigUi({ ...DEFAULTS })
+      rejected.change('lod0ReplaceRatio', invalid)
+      expect(rejected.saveButton().props.disabled, invalid).toBe(true)
     }
   })
 })

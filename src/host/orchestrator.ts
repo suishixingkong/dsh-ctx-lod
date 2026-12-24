@@ -30,8 +30,8 @@ import {
 import { renderLod1Card, rawEventText } from '../core/lod1.js'
 import { buildLod1CardIdContext, lod1CardIdForTurn } from '../core/turn-index.js'
 import {
-  DEFAULT_SOLVER_RULES,
   coalesceLogicalTurnBlocks,
+  resolveSolverRules,
   solve,
   solveLevel,
   type PrebakeRequest,
@@ -307,6 +307,8 @@ interface SessionState {
   readonly foldAliases: Map<number, readonly Span[]>
   /** Latest solver layer totals, refreshed by every level decision. */
   lastLayerTokens: Record<string, number>
+  /** Token thresholds resolved against the latest routed model contextWindow. */
+  rules?: SolverRules
   /** Last level-triggered admission decision (pure memory, no log writes). */
   lastPrebakeDispatch?: PrebakeDispatchDiagnostic
   /** Last emitted stall signature, to keep the invariant warning lightweight. */
@@ -685,6 +687,11 @@ export class Orchestrator {
     this.solverRules = options.solverRules
   }
 
+  /** Effective token rules for a managed session's latest resolved model window. */
+  effectiveRulesFor(session: Session): SolverRules | undefined {
+    return this.states.get(String(session.id))?.rules
+  }
+
   attach(ctx: Context): void {
     this.listeners.push(ctx.on('agent/pre-step', async (payload, next): Promise<PreStepDecision> => {
       if (this.disposed || !this.guard.isManaged(payload.agent.session) || payload.signal.aborted) {
@@ -894,6 +901,8 @@ export class Orchestrator {
     if (signal.aborted) return
     const contextWindow = await this.resolveContextWindow(session, selection, signal)
     if (contextWindow === undefined || signal.aborted) return
+    const rules = resolveSolverRules(this.solverRules, contextWindow)
+    state.rules = rules
 
     // Fork sidecars must be prepared before the first recursive snapshot.
     await this.brickSource?.prepare?.(session)
@@ -907,7 +916,7 @@ export class Orchestrator {
       signal,
       state,
       contextWindow,
-      rules: { ...DEFAULT_SOLVER_RULES, ...(this.solverRules ?? {}) },
+      rules,
       halted: false,
     }
     let initial: SettlementSnapshot
@@ -1096,7 +1105,7 @@ export class Orchestrator {
         : { activePrebakes: this.activePrebakesFor(String(session.id)) }),
       ...(solverBricks === undefined ? {} : { availableLod1Bricks: solverBricks }),
       measureLod1,
-      ...(this.solverRules === undefined ? {} : { rules: this.solverRules }),
+      rules: s.rules,
     }
     let maxLevel = 0
     for (const block of solverBlocks) {

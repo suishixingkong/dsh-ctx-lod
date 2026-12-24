@@ -26,18 +26,25 @@ window.__ModuleLoader__.load({
           { key: 'mode', label: '运行模式', kind: 'select', options: ['default'], hint: '当前仅支持 default', fallback: 'default' },
           { key: 'summaryProvider', label: '摘要 Provider', kind: 'text', hint: '独立摘要路由；须与摘要 Model 成对填写或成对留空' },
           { key: 'summaryModel', label: '摘要 Model', kind: 'text', hint: '独立摘要路由；须与摘要 Provider 成对填写或成对留空' },
-          { key: 'lod0PrebakeTokens', label: 'LOD0 预烤触发线（tokens）', kind: 'number', min: 0, hint: '默认 150000；须不高于 LOD0 替换线' },
-          { key: 'lod0ReplaceTokens', label: 'LOD0 替换触发线（tokens）', kind: 'number', min: 0, hint: '默认 200000；须不低于 LOD0 预烤线' },
-          { key: 'lod1PrebakeTokens', label: 'LOD1 预烤触发线（tokens）', kind: 'number', min: 0, hint: '默认 75000；须不高于 LOD1 替换线' },
-          { key: 'lod1ReplaceTokens', label: 'LOD1 替换触发线（tokens）', kind: 'number', min: 0, hint: '默认 100000；须不低于 LOD1 预烤线' },
-          { key: 'lod2PlusPrebakeTokens', label: 'LOD2+ 预烤触发线（tokens）', kind: 'number', min: 0, hint: '默认 35000；须不高于 LOD2+ 替换线' },
-          { key: 'lod2PlusReplaceTokens', label: 'LOD2+ 替换触发线（tokens）', kind: 'number', min: 0, hint: '默认 50000；须不低于 LOD2+ 预烤线' },
+          { key: 'lod0PrebakeTokens', label: 'LOD0 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod0PrebakeRatio 为 0 时生效；默认回退值 150000，须不高于 LOD0 替换线' },
+          { key: 'lod0PrebakeRatio', label: 'LOD0 预烤线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.225（1M 窗口下 225000 tokens）；按 contextWindow × 比例计算并忽略 lod0PrebakeTokens；设为 0 可关闭比例并回退到绝对 tokens（范围 [0, 1]）' },
+          { key: 'lod0ReplaceTokens', label: 'LOD0 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod0ReplaceRatio 为 0 时生效；默认回退值 200000，须不低于 LOD0 预烤线' },
+          { key: 'lod0ReplaceRatio', label: 'LOD0 替换线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.3（1M 窗口下 300000 tokens）；按 contextWindow × 比例计算并忽略 lod0ReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
+          { key: 'lod1PrebakeTokens', label: 'LOD1 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod1PrebakeRatio 为 0 时生效；默认回退值 75000，须不高于 LOD1 替换线' },
+          { key: 'lod1PrebakeRatio', label: 'LOD1 预烤线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.1125（1M 窗口下 112500 tokens）；按 contextWindow × 比例计算并忽略 lod1PrebakeTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
+          { key: 'lod1ReplaceTokens', label: 'LOD1 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod1ReplaceRatio 为 0 时生效；默认回退值 100000，须不低于 LOD1 预烤线' },
+          { key: 'lod1ReplaceRatio', label: 'LOD1 替换线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.15（1M 窗口下 150000 tokens）；按 contextWindow × 比例计算并忽略 lod1ReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
+          { key: 'lod2PlusPrebakeTokens', label: 'LOD2+ 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod2PlusPrebakeRatio 为 0 时生效；默认回退值 35000，须不高于 LOD2+ 替换线' },
+          { key: 'lod2PlusPrebakeRatio', label: 'LOD2+ 预烤线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.0525（1M 窗口下 52500 tokens）；按 contextWindow × 比例计算并忽略 lod2PlusPrebakeTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
+          { key: 'lod2PlusReplaceTokens', label: 'LOD2+ 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod2PlusReplaceRatio 为 0 时生效；默认回退值 50000，须不低于 LOD2+ 预烤线' },
+          { key: 'lod2PlusReplaceRatio', label: 'LOD2+ 替换线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.075（1M 窗口下 75000 tokens）；按 contextWindow × 比例计算并忽略 lod2PlusReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
         ],
       },
       {
         title: '高级与实验开关组',
         fields: [
-          { key: 'turnSummaryThresholdTokens', label: '自总结阈值（tokens）', kind: 'number', min: 0, hint: '默认 80000；非正文达到该值时触发趁热自总结' },
+          { key: 'turnSummaryThresholdTokens', label: '自总结阈值（tokens）', kind: 'number', min: 0, hint: '仅在 turnSummaryThresholdRatio 为 0 时生效；默认回退值 80000（非正文超过该值时触发趁热自总结）' },
+          { key: 'turnSummaryThresholdRatio', label: '自总结阈值比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.12（1M 窗口下 120000 tokens）；按 contextWindow × 比例计算并忽略 turnSummaryThresholdTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
           { key: 'emergencyCeilingRatio', label: '物理紧急红线比例', kind: 'number', min: 0, max: 1, hint: '范围 (0, 1]，默认 0.85' },
           { key: 'enableExpTools', label: '启用实验工具', kind: 'boolean', hint: '注册只读 ctx_exp_turn_summary；不参与配置哈希' },
           { key: 'lodMeterHeightPx', label: 'LOD 计量条高度（px）', kind: 'number', min: 8, max: 48, step: 1, integer: true, hint: '8–48 的整数，默认 16；仅影响右侧 LOD 上下文计量条，保存后即时生效' },
@@ -46,9 +53,9 @@ window.__ModuleLoader__.load({
     ]
     const FIELDS = GROUPS.flatMap(group => group.fields)
     const PAIRS = [
-      { pre: 'lod0PrebakeTokens', replace: 'lod0ReplaceTokens', preDefault: 150000, replaceDefault: 200000 },
-      { pre: 'lod1PrebakeTokens', replace: 'lod1ReplaceTokens', preDefault: 75000, replaceDefault: 100000 },
-      { pre: 'lod2PlusPrebakeTokens', replace: 'lod2PlusReplaceTokens', preDefault: 35000, replaceDefault: 50000 },
+      { pre: 'lod0PrebakeTokens', replace: 'lod0ReplaceTokens', preDefault: 150000, replaceDefault: 200000, preRatio: 'lod0PrebakeRatio', replaceRatio: 'lod0ReplaceRatio', preRatioDefault: 0.225, replaceRatioDefault: 0.3 },
+      { pre: 'lod1PrebakeTokens', replace: 'lod1ReplaceTokens', preDefault: 75000, replaceDefault: 100000, preRatio: 'lod1PrebakeRatio', replaceRatio: 'lod1ReplaceRatio', preRatioDefault: 0.1125, replaceRatioDefault: 0.15 },
+      { pre: 'lod2PlusPrebakeTokens', replace: 'lod2PlusReplaceTokens', preDefault: 35000, replaceDefault: 50000, preRatio: 'lod2PlusPrebakeRatio', replaceRatio: 'lod2PlusReplaceRatio', preRatioDefault: 0.0525, replaceRatioDefault: 0.075 },
     ]
 
     let forms = null
@@ -181,9 +188,9 @@ window.__ModuleLoader__.load({
       if (field.integer === true && !Number.isInteger(value)) return '必须是整数'
       if (field.min !== undefined && value < field.min) return '必须不小于 ' + String(field.min)
       if (field.max !== undefined && value > field.max) return '必须不大于 ' + String(field.max)
-      // The turn-summary threshold explicitly supports 0; every other numeric
-      // field is strictly positive (the ratio also has separately bounded max).
-      if (key !== 'turnSummaryThresholdTokens' && value <= 0) return '必须大于 0'
+      // Window-ratio fields (and the legacy turn-summary token threshold)
+      // explicitly accept 0; every other numeric field is strictly positive.
+      if (field.allowZero !== true && key !== 'turnSummaryThresholdTokens' && value <= 0) return '必须大于 0'
       return null
     }
 
@@ -196,6 +203,21 @@ window.__ModuleLoader__.load({
       const model = typeof values.summaryModel === 'string' ? values.summaryModel.trim() : ''
       if ((provider.length === 0) !== (model.length === 0)) return '摘要 Provider 与摘要 Model 必须成对填写或成对留空'
       for (const pair of PAIRS) {
+        // Omitted ratio fields fall back to the shipped positive defaults.
+        // An explicit 0 disables ratio mode for that threshold.
+        const rawPreRatio = values[pair.preRatio]
+        const rawReplaceRatio = values[pair.replaceRatio]
+        const preRatio = typeof rawPreRatio === 'number' ? rawPreRatio : pair.preRatioDefault
+        const replaceRatio = typeof rawReplaceRatio === 'number' ? rawReplaceRatio : pair.replaceRatioDefault
+        const preRatioActive = preRatio > 0
+        const replaceRatioActive = replaceRatio > 0
+        if (preRatioActive && replaceRatioActive) {
+          if (preRatio > replaceRatio) return pair.preRatio + ' 不得大于 ' + pair.replaceRatio
+          continue
+        }
+        // A mix of ratio and absolute thresholds is resolved per model window
+        // on the host; skip the unit-less comparison here.
+        if (preRatioActive || replaceRatioActive) continue
         // An omitted field will use its schema default after reload. Compare
         // against that default rather than skipping the pair check entirely.
         const pre = typeof values[pair.pre] === 'number' ? values[pair.pre] : pair.preDefault

@@ -3,6 +3,7 @@ import type { GenerateOptions, StreamChunk, ToolSchema } from '@deepseek-ai/dsh-
 import type { Session } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { estimateTokens } from '../src/core/tokens.js'
+import { DEFAULT_SOLVER_RULES } from '../src/core/solver.js'
 import { rawEventText, renderLod1Card } from '../src/core/lod1.js'
 import { planFoldSpan } from '../src/core/spans.js'
 import {
@@ -157,6 +158,34 @@ function createHarness(llm: any, contextWindow = 10_000): Harness {
 }
 
 describe('per-turn brick factory and hot-prefix turn summaries', () => {
+  it('uses per-session resolved rules for the turn summary threshold', async () => {
+    const { session, guard } = await managed('turn-brick-window-ratio-rules')
+    const span = appendTurn(session, 1, {
+      user: 'USER_RATIO_RULE_TEST',
+      assistant: [reasoningBlock('R'.repeat(100)), textBlock('ASSISTANT_WORK')],
+      final: 'FINAL_REPLY',
+    })
+    const fake = createFakeLlm({ efforts: [], plan: () => { throw new Error('should not call LLM') } })
+    const factory = new TurnSummarizer({ llm: fake as any }, {
+      guard,
+      configHash: 'cfg',
+      logger: { warn() {} },
+      // Static fallback would trigger a summary for this small turn; the
+      // per-session resolved rule must win instead.
+      thresholdTokens: 1,
+      getRules: () => ({
+        ...DEFAULT_SOLVER_RULES,
+        turnSummaryThresholdTokens: 1_000_000,
+      }),
+    })
+    await factory.handleTurnEnd(session, span.endEvent)
+    const record = restoredLod1Bricks(await session.readEvents())[0]!
+    expect(record.needsTurnSummary).toBe(false)
+    expect(record.turnSummaryStatus).toBe('not-needed')
+    expect(fake.prepareCall).not.toHaveBeenCalled()
+    factory.dispose()
+  })
+
   it('persists one deterministic mechanical LOD1 brick for every managed turn/end without calling the LLM', async () => {
     const { session, guard } = await managed('turn-brick-light')
     const span = appendTurn(session, 1, {

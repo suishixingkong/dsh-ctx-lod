@@ -110,10 +110,10 @@ dsh plugin add dsh-ctx-lod
 
 #### 可视化配置页（DSH Desktop）
 
-在插件管理页打开 **`分层上下文（LOD）`** 的配置页，可直接可视化编辑全部 **13 个公开配置项**，界面分为两组：
+在插件管理页打开 **`分层上下文（LOD）`** 的配置页，可直接可视化编辑全部 **20 个公开配置项**，界面分为两组：
 
-- **核心配额与模型组**：运行模式（`mode`）、独立摘要路由（`summaryProvider` / `summaryModel`），以及 LOD0 / LOD1 / LOD2+ 的预烤线与替换线；
-- **高级与实验开关组**：单轮趁热自总结阈值（`turnSummaryThresholdTokens`）、物理紧急红线比例（`emergencyCeilingRatio`）、只读实验工具开关（`enableExpTools`）与右侧 LOD 计量条高度（`lodMeterHeightPx`）。
+- **核心配额与模型组**：运行模式（`mode`）、独立摘要路由（`summaryProvider` / `summaryModel`），以及 LOD0 / LOD1 / LOD2+ 的预烤线与替换线（支持绝对 token 数与模型窗口比例两种写法）；
+- **高级与实验开关组**：单轮趁热自总结阈值（`turnSummaryThresholdTokens` 或 `turnSummaryThresholdRatio`）、物理紧急红线比例（`emergencyCeilingRatio`）、只读实验工具开关（`enableExpTools`）与右侧 LOD 计量条高度（`lodMeterHeightPx`）。
 
 表单内置即时校验（例如 `summaryProvider` 与 `summaryModel` 必须成对填写或成对留空、各层预烤线不得高于替换线、`lodMeterHeightPx` 为 `8–48` 整数），通过宿主配置管道持久化。**注意**：`lodMeterHeightPx` 为纯展示项，保存后**即时生效**且不参与 `configHash`；其余运行中实例的阈值、路由与 `configHash` 在插件 `apply` 时固化以保持受管会话标记稳定，保存后界面会明确提示**其余配置将在插件重新加载后生效**。
 
@@ -144,23 +144,66 @@ L2-1 · 覆盖 L1-1~L1-6（seq 4-312） · 8.4 万 tokens → 1.1 万 tokens，�
 
 ### 3. 完整配置项参考
 
-所有配置键均由原生 Schemastery Schema 与宿主校验双重守护（未知键、非法数值或 `prebake > replace` 会被拒绝）：
+所有配置键均由原生 Schemastery Schema 与宿主校验双重守护（未知键、非法数值、非法比例或 `prebake > replace` 会被拒绝）：
 
 | 分组 | 配置键 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | 核心配额与模型组 | `mode` | `'default'` | `'default'` | 运行模式，当前仅支持 `'default'`。 |
 | 核心配额与模型组 | `summaryProvider` | `string` | 留空（跟随主模型） | 可选独立摘要 provider；**须与 `summaryModel` 成对填写或成对留空**。 |
 | 核心配额与模型组 | `summaryModel` | `string` | 留空（跟随主模型） | 可选独立摘要模型；**须与 `summaryProvider` 成对填写或成对留空**。填写独立路由走冷启动烘焙，留空优先走主模型热前缀缓存烘焙。 |
-| 核心配额与模型组 | `lod0PrebakeTokens` | `number` | `150000` | LOD0 预烤 / 超级轮阶段归档触发线（正数，`<= lod0ReplaceTokens`）。 |
-| 核心配额与模型组 | `lod0ReplaceTokens` | `number` | `200000` | LOD0 前台替换触发线（正数）。 |
-| 核心配额与模型组 | `lod1PrebakeTokens` | `number` | `75000` | LOD1 正式归档后台预烤线（正数，`<= lod1ReplaceTokens`）。 |
-| 核心配额与模型组 | `lod1ReplaceTokens` | `number` | `100000` | LOD1 正式归档前台替换线（正数）。 |
-| 核心配额与模型组 | `lod2PlusPrebakeTokens` | `number` | `35000` | LOD2 及以上每层独立预烤线（正数，`<= lod2PlusReplaceTokens`）。 |
-| 核心配额与模型组 | `lod2PlusReplaceTokens` | `number` | `50000` | LOD2 及以上每层独立替换线（正数）。 |
-| 高级与实验开关组 | `turnSummaryThresholdTokens` | `number` | `80000` | 单轮非正文 token 严格超过此值时触发趁热自总结（非负数）。 |
+| 核心配额与模型组 | `lod0PrebakeTokens` | `number` | `150000` | 绝对 token 回退值；**仅当 `lod0PrebakeRatio` 为 0 时生效**（正数，`<= lod0ReplaceTokens`）。 |
+| 核心配额与模型组 | `lod0PrebakeRatio` | `number` | **`0.225`** | LOD0 预烤线占模型 `contextWindow` 的比例（1M 窗口下为 225000 tokens）；正比例按 `floor(contextWindow × ratio)` 解析并**优先于、忽略 `lod0PrebakeTokens`**；设为 `0` 关闭比例并回退到绝对 tokens。 |
+| 核心配额与模型组 | `lod0ReplaceTokens` | `number` | `200000` | 绝对 token 回退值；仅当 `lod0ReplaceRatio` 为 0 时生效（正数）。 |
+| 核心配额与模型组 | `lod0ReplaceRatio` | `number` | **`0.3`** | LOD0 替换线占模型窗口的比例（1M 窗口下 300000 tokens）；设为 `0` 回退到 `lod0ReplaceTokens`。 |
+| 核心配额与模型组 | `lod1PrebakeTokens` | `number` | `75000` | 绝对 token 回退值；仅当 `lod1PrebakeRatio` 为 0 时生效。 |
+| 核心配额与模型组 | `lod1PrebakeRatio` | `number` | **`0.1125`** | LOD1 预烤线占模型窗口的比例（1M 窗口下 112500 tokens）；设为 `0` 回退到 `lod1PrebakeTokens`。 |
+| 核心配额与模型组 | `lod1ReplaceTokens` | `number` | `100000` | 绝对 token 回退值；仅当 `lod1ReplaceRatio` 为 0 时生效。 |
+| 核心配额与模型组 | `lod1ReplaceRatio` | `number` | **`0.15`** | LOD1 替换线占模型窗口的比例（1M 窗口下 150000 tokens）；设为 `0` 回退到 `lod1ReplaceTokens`。 |
+| 核心配额与模型组 | `lod2PlusPrebakeTokens` | `number` | `35000` | 绝对 token 回退值；仅当 `lod2PlusPrebakeRatio` 为 0 时生效。 |
+| 核心配额与模型组 | `lod2PlusPrebakeRatio` | `number` | **`0.0525`** | LOD2+ 预烤线占模型窗口的比例（1M 窗口下 52500 tokens）；设为 `0` 回退到 `lod2PlusPrebakeTokens`。 |
+| 核心配额与模型组 | `lod2PlusReplaceTokens` | `number` | `50000` | 绝对 token 回退值；仅当 `lod2PlusReplaceRatio` 为 0 时生效。 |
+| 核心配额与模型组 | `lod2PlusReplaceRatio` | `number` | **`0.075`** | LOD2+ 替换线占模型窗口的比例（1M 窗口下 75000 tokens）；设为 `0` 回退到 `lod2PlusReplaceTokens`。 |
+| 高级与实验开关组 | `turnSummaryThresholdTokens` | `number` | `80000` | 绝对 token 回退值；仅当 `turnSummaryThresholdRatio` 为 0 时生效（非负数）。 |
+| 高级与实验开关组 | `turnSummaryThresholdRatio` | `number` | **`0.12`** | 单轮自总结阈值占模型窗口的比例（1M 窗口下 120000 tokens）；设为 `0` 回退到 `turnSummaryThresholdTokens`。 |
 | 高级与实验开关组 | `emergencyCeilingRatio` | `number` | `0.85` | 相对模型窗口的物理紧急红线比例，范围 `(0, 1]`。 |
 | 高级与实验开关组 | `enableExpTools` | `boolean` | `false` | 是否注册只读实验工具 `ctx_exp_turn_summary`；不参与配置哈希，切换不影响受管会话标记。 |
 | 高级与实验开关组 | `lodMeterHeightPx` | `integer` | `16` | 右侧 LOD 上下文计量条高度（px），范围 `8–48` 的整数；纯展示项，不参与配置哈希，保存后即时生效。 |
+
+#### 按模型窗口比例自动缩放（v0.3.x）
+
+**插件默认配置现在采用比例，而不是绝对 token**：默认比例面向 1M 窗口做均衡配置，在 1M 窗口上的有效阈值为 225k/300k、112.5k/150k、52.5k/75k，以及 120k 的单轮自总结阈值；在其他窗口上自动缩放。比例规则在每次 `agent/pre-step` 读取当前路由模型的 `contextWindow` 后解析：
+
+- 对同一阈值，只要对应的 `*Ratio` 是正数，就使用 `Math.floor(contextWindow × ratio)`，并**忽略同一阈值的 `*Tokens`**。
+- 要把某个阈值改回绝对 token 模式，把对应 `*Ratio` **显式设为 `0`**，此时使用对应 `*Tokens`（或上表的绝对 token 回退默认值）；未设置（省略）时使用默认比例，而不是绝对 token。
+- 例如默认的 `lod0ReplaceRatio: 0.3` 在 1M 窗口上有效替换线为 `300000`，即使同时设置了 `lod0ReplaceTokens: 200000` 也被忽略。
+- 每个阈值独立判定优先级，因此可以部分阈值用比例、部分阈值用绝对 token；但同一层级的 `prebake <= replace` 约束在运行时按有效值校验。
+- 比例值必须在 `[0, 1]`：正比例必须是有限数字且 `<= 1`，`0` 表示关闭该比例；窗口过小导致层级阈值向下取整为 `0` 会被拒绝。实际模型切换或窗口变化后，下一次 `pre-step` 会按新窗口重新解析。
+- 配置哈希会忽略被比例覆盖的绝对 token 值，因此修改已忽略的 token 不会产生新的受管会话配置标记。
+
+以下即默认策略在 `config` 中的等价写法（通常无需手工填写）：
+
+```yaml
+- id: ctxlod
+  name: 'dsh-ctx-lod'
+  config:
+    lod0PrebakeRatio: 0.225
+    lod0ReplaceRatio: 0.3
+    lod1PrebakeRatio: 0.1125
+    lod1ReplaceRatio: 0.15
+    lod2PlusPrebakeRatio: 0.0525
+    lod2PlusReplaceRatio: 0.075
+    turnSummaryThresholdRatio: 0.12
+```
+
+若想回退某个阈值的绝对 token 配置，例如只把 LOD0 替换线改回 `lod0ReplaceTokens`：
+
+```yaml
+- id: ctxlod
+  name: 'dsh-ctx-lod'
+  config:
+    lod0ReplaceRatio: 0          # 关闭默认比例，让 lod0ReplaceTokens 生效
+    lod0ReplaceTokens: 200000
+```
 
 ### 4. 进阶手动配置（`cordis.patch.yml`）与生效验证
 

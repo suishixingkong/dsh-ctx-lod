@@ -62,20 +62,34 @@ export interface Lod1Measurement {
 export interface SolverRules {
   /** LOD0 original-text background pre-bake line. */
   readonly lod0PrebakeTokens: number
+  /** Optional fraction of contextWindow overriding `lod0PrebakeTokens`. */
+  readonly lod0PrebakeRatio?: number
   /** LOD0 original-text front replacement line. */
   readonly lod0ReplaceTokens: number
+  /** Optional fraction of contextWindow overriding `lod0ReplaceTokens`. */
+  readonly lod0ReplaceRatio?: number
   /** LOD1 background pre-bake line. */
   readonly lod1PrebakeTokens: number
+  /** Optional fraction of contextWindow overriding `lod1PrebakeTokens`. */
+  readonly lod1PrebakeRatio?: number
   /** LOD1 front replacement line. */
   readonly lod1ReplaceTokens: number
+  /** Optional fraction of contextWindow overriding `lod1ReplaceTokens`. */
+  readonly lod1ReplaceRatio?: number
   /** Per-layer pre-bake line for every level k >= 2. */
   readonly lod2PlusPrebakeTokens: number
+  /** Optional fraction of contextWindow overriding `lod2PlusPrebakeTokens`. */
+  readonly lod2PlusPrebakeRatio?: number
   /** Per-layer replacement line for every level k >= 2. */
   readonly lod2PlusReplaceTokens: number
+  /** Optional fraction of contextWindow overriding `lod2PlusReplaceTokens`. */
+  readonly lod2PlusReplaceRatio?: number
   /** Global physical emergency ceiling as a fraction of contextWindow. */
   readonly emergencyCeilingRatio: number
   /** nonBodyTokens threshold that triggers a hot-prefix turn self-summary. */
   readonly turnSummaryThresholdTokens: number
+  /** Optional fraction of contextWindow overriding `turnSummaryThresholdTokens`. */
+  readonly turnSummaryThresholdRatio?: number
 }
 
 export const DEFAULT_TURN_SUMMARY_THRESHOLD_TOKENS = 80_000
@@ -92,6 +106,89 @@ export const DEFAULT_SOLVER_RULES: SolverRules = {
   lod2PlusReplaceTokens: 50_000,
   emergencyCeilingRatio: DEFAULT_EMERGENCY_CEILING_RATIO,
   turnSummaryThresholdTokens: DEFAULT_TURN_SUMMARY_THRESHOLD_TOKENS,
+}
+
+/** Token-rule key paired with its optional contextWindow-ratio key. */
+export const SOLVER_RATIO_RULE_PAIRS = [
+  ['lod0PrebakeTokens', 'lod0PrebakeRatio'],
+  ['lod0ReplaceTokens', 'lod0ReplaceRatio'],
+  ['lod1PrebakeTokens', 'lod1PrebakeRatio'],
+  ['lod1ReplaceTokens', 'lod1ReplaceRatio'],
+  ['lod2PlusPrebakeTokens', 'lod2PlusPrebakeRatio'],
+  ['lod2PlusReplaceTokens', 'lod2PlusReplaceRatio'],
+  ['turnSummaryThresholdTokens', 'turnSummaryThresholdRatio'],
+] as const
+
+/**
+ * Resolve absolute token rules against one model's context window.
+ *
+ * For each threshold independently, a configured `*Ratio` takes precedence
+ * over its `*Tokens` counterpart and resolves to
+ * `floor(contextWindow * ratio)` when the ratio is in (0, 1]. A ratio of 0
+ * disables ratio mode for that threshold and falls back to its token value.
+ * The overridden absolute token value is ignored entirely. Without positive
+ * ratios the supplied/default token rules are returned unchanged. The
+ * returned object contains resolved token numbers only, so it can be passed
+ * safely to solver calls at the same window.
+ */
+export function resolveSolverRules(
+  rules: Partial<SolverRules> | undefined,
+  contextWindow: number,
+): SolverRules {
+  const merged: SolverRules = { ...DEFAULT_SOLVER_RULES, ...(rules ?? {}) }
+  const resolved = { ...DEFAULT_SOLVER_RULES } as {
+    -readonly [K in keyof SolverRules]: SolverRules[K]
+  }
+  for (const [tokenKey, ratioKey] of SOLVER_RATIO_RULE_PAIRS) {
+    const ratio = merged[ratioKey]
+    if (ratio === undefined) {
+      resolved[tokenKey] = merged[tokenKey]
+      continue
+    }
+    if (typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+      throw new RangeError('solver: ' + ratioKey + ' must be a finite number in [0, 1]')
+    }
+    if (ratio === 0) {
+      resolved[tokenKey] = merged[tokenKey]
+      continue
+    }
+    if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
+      throw new RangeError('solver: contextWindow must be positive when ratio rules are configured')
+    }
+    resolved[tokenKey] = Math.floor(contextWindow * ratio)
+  }
+  resolved.emergencyCeilingRatio = merged.emergencyCeilingRatio
+  for (const [prebakeKey, replaceKey] of [
+    ['lod0PrebakeRatio', 'lod0ReplaceRatio'],
+    ['lod1PrebakeRatio', 'lod1ReplaceRatio'],
+    ['lod2PlusPrebakeRatio', 'lod2PlusReplaceRatio'],
+  ] as const) {
+    const prebake = merged[prebakeKey]
+    const replace = merged[replaceKey]
+    if (prebake !== undefined && replace !== undefined && prebake > 0 && replace > 0 && prebake > replace) {
+      throw new RangeError('solver: per-layer prebake thresholds must not exceed replace thresholds')
+    }
+  }
+  if (
+    !finiteNonNegative(resolved.lod0PrebakeTokens) || resolved.lod0PrebakeTokens <= 0
+    || !finiteNonNegative(resolved.lod0ReplaceTokens) || resolved.lod0ReplaceTokens <= 0
+    || !finiteNonNegative(resolved.lod1PrebakeTokens) || resolved.lod1PrebakeTokens <= 0
+    || !finiteNonNegative(resolved.lod1ReplaceTokens) || resolved.lod1ReplaceTokens <= 0
+    || !finiteNonNegative(resolved.lod2PlusPrebakeTokens) || resolved.lod2PlusPrebakeTokens <= 0
+    || !finiteNonNegative(resolved.lod2PlusReplaceTokens) || resolved.lod2PlusReplaceTokens <= 0
+    || !finiteNonNegative(resolved.emergencyCeilingRatio) || resolved.emergencyCeilingRatio <= 0 || resolved.emergencyCeilingRatio > 1
+    || !finiteNonNegative(resolved.turnSummaryThresholdTokens)
+  ) {
+    throw new RangeError('solver: rules must define positive finite per-layer thresholds')
+  }
+  if (
+    resolved.lod0PrebakeTokens > resolved.lod0ReplaceTokens
+    || resolved.lod1PrebakeTokens > resolved.lod1ReplaceTokens
+    || resolved.lod2PlusPrebakeTokens > resolved.lod2PlusReplaceTokens
+  ) {
+    throw new RangeError('solver: per-layer prebake thresholds must not exceed replace thresholds')
+  }
+  return resolved
 }
 
 /** Priced view of one per-turn LOD1 factory brick offered to the solver. */
@@ -646,26 +743,7 @@ function prepareSolve(input: SolverInput): PreparedSolve {
   }
   if (!finiteNonNegative(input.baseTokens)) throw new RangeError('solver: baseTokens must be finite and non-negative')
   if (!finiteNonNegative(input.contextWindow)) throw new RangeError('solver: contextWindow must be finite and non-negative')
-  const rules: SolverRules = { ...DEFAULT_SOLVER_RULES, ...(input.rules ?? {}) }
-  if (
-    !finiteNonNegative(rules.lod0PrebakeTokens) || rules.lod0PrebakeTokens <= 0
-    || !finiteNonNegative(rules.lod0ReplaceTokens) || rules.lod0ReplaceTokens <= 0
-    || !finiteNonNegative(rules.lod1PrebakeTokens) || rules.lod1PrebakeTokens <= 0
-    || !finiteNonNegative(rules.lod1ReplaceTokens) || rules.lod1ReplaceTokens <= 0
-    || !finiteNonNegative(rules.lod2PlusPrebakeTokens) || rules.lod2PlusPrebakeTokens <= 0
-    || !finiteNonNegative(rules.lod2PlusReplaceTokens) || rules.lod2PlusReplaceTokens <= 0
-    || !finiteNonNegative(rules.emergencyCeilingRatio) || rules.emergencyCeilingRatio <= 0 || rules.emergencyCeilingRatio > 1
-    || !finiteNonNegative(rules.turnSummaryThresholdTokens)
-  ) {
-    throw new RangeError('solver: rules must define positive finite per-layer thresholds')
-  }
-  if (
-    rules.lod0PrebakeTokens > rules.lod0ReplaceTokens
-    || rules.lod1PrebakeTokens > rules.lod1ReplaceTokens
-    || rules.lod2PlusPrebakeTokens > rules.lod2PlusReplaceTokens
-  ) {
-    throw new RangeError('solver: per-layer prebake thresholds must not exceed replace thresholds')
-  }
+  const rules = resolveSolverRules(input.rules, input.contextWindow)
 
   const inputBlocks = [...input.blocks].sort((a, b) => a.startIndex - b.startIndex)
   let expectedIndex = 0
