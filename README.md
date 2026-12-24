@@ -107,6 +107,20 @@ dsh plugin add dsh-ctx-lod
 
 > 安装包自带 `cordis.patch.yml` Bundle Patch，会自动挂载插件并将 DSH 原生基础压缩器 `compaction-basic` 切换为 `auto: false`（仅保留手动压缩与溢出桥接），无需手工改配置即可防双压缩冲突。
 
+#### 方式三：从 Git 仓库本地安装
+
+`dist/` 是 `src/` 下 TypeScript 源码的编译产物，不纳入 Git 版本控制（已被 `.gitignore` 忽略）。从 Git 克隆后，需要先在仓库目录安装依赖并构建，再把本地目录添加为插件：
+
+```sh
+git clone https://github.com/suishixingkong/dsh-ctx-lod.git
+cd dsh-ctx-lod
+pnpm install --frozen-lockfile
+pnpm build
+dsh plugin add .
+```
+
+也可在 DSH Desktop 的插件管理页中添加该本地目录。需要 Node `>=22` 与 pnpm；`pnpm build` 会生成插件入口 `dist/host/index.js` 等文件。每次修改 `src/` 后请重新执行 `pnpm build` 并重载插件；不要提交 `dist/`。
+
 ### 2. 可视化配置页与折叠上屏展示
 
 #### 可视化配置页（DSH Desktop）
@@ -374,6 +388,8 @@ npm.cmd run build
 # 一键执行 typecheck + build + test
 npm.cmd run check
 ```
+
+> `dist/` 是本地目录安装/直接加载插件所需的编译产物，不纳入版本控制（`.gitignore` 已忽略）。克隆/拉取源码后请先运行 `pnpm install --frozen-lockfile && pnpm build`；修改 `src/` 后也需重新运行 `pnpm build`（或 `pnpm check`）再重载插件，不要提交 `dist/`。
 
 ### 目录结构概览
 
