@@ -1,0 +1,42 @@
+MIT Non-Commercial License (MIT-NC)
+SPDX-License-Identifier: LicenseRef-MIT-NC
+
+Copyright (c) 2026 yangj
+
+Scope: This license applies only to the modifications, additions, and
+documentation changes made to dsh-ctx-lod after the original v0.3.0
+commit 1589b5f (including ratio-based threshold configuration, 1M-window
+default ratios, context-ledger/meter alignment, compression-status
+display, and related tests and documentation). The original work remains
+licensed under the Apache License, Version 2.0 (see LICENSE). To the extent
+required by the Apache License, the original notices and terms continue to
+apply to the original work.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, and sublicense
+copies of the Software, solely for non-commercial purposes, subject to the
+following conditions:
+
+1. Non-Commercial Use Only. You may not use, copy, modify, distribute, or
+   otherwise exploit the Software for any commercial purpose, including
+   selling, licensing, or using it in a product or service intended to
+   generate revenue, without prior written permission from the copyright
+   holder.
+
+2. Notices. The above copyright notice, the scope note, this permission
+   notice, and the non-commercial restriction shall be included in all
+   copies or substantial portions of the Software. Redistributions of
+   derivative works based on the Software must retain this license and may
+   not grant recipients rights that conflict with it.
+
+3. No Warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT
+   OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+   THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For commercial licensing inquiries, contact the copyright holder.

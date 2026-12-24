@@ -3,6 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/dsh-ctx-lod?logo=npm&label=npm)](https://www.npmjs.com/package/dsh-ctx-lod)
 [![CI / Publish](https://img.shields.io/github/actions/workflow/status/cariousWhite/dsh-ctx-lod/publish.yml?logo=githubactions&label=CI%20%2F%20Publish)](https://github.com/cariousWhite/dsh-ctx-lod/actions/workflows/publish.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
+[![License: MIT-NC](https://img.shields.io/badge/license-MIT--NC-orange)](./LICENSE-MIT-NC)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen?logo=node.js)](./package.json)
 [![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.2-6c5ce7)](./package.json)
 
@@ -383,3 +384,10 @@ npm.cmd run check
 - `test/`：覆盖核心算法、真实 DSH `Session` / `dsh-system-prompt` 投影、热前缀、重力合并、Fork 继承、超级轮、崩溃恢复与配置/收据/召回筛选的自动化测试套件。
 
 > **架构深读传送门**：如需深入查阅各层数学配额不变量、热前缀协议、系统消息重力合并形式化语义、侧车持久化格式与恢复状态机，请参阅完整设计规格书 👉 **[SPEC.md](./SPEC.md)**。
+
+---
+
+## 许可证与版权声明
+
+- **原始项目**：沿用 Apache License 2.0，见 [LICENSE](./LICENSE)。原始版权与许可声明保持不变。
+- **本仓库后续修改**：自原始 v0.3.0 提交 `1589b5f` 起的修改（包括比例阈值配置、1M 窗口默认比例、上下文账本统计口径修复、压缩情况展示及相关测试与文档，Copyright (c) 2026 yangj）追加 **MIT Non-Commercial License（MIT-NC）**，见 [LICENSE-MIT-NC](./LICENSE-MIT-NC) 与 [NOTICE](./NOTICE)。这些修改仅限非商业用途，商业使用需事先获得版权持有人书面许可。

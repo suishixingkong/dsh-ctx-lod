@@ -1,0 +1,10 @@
+dsh-ctx-lod
+
+Original work: licensed under the Apache License, Version 2.0 (see LICENSE).
+The original notices and license terms remain in effect.
+
+Modifications made to dsh-ctx-lod after the original v0.3.0 commit 1589b5f:
+Copyright (c) 2026 yangj.
+These modifications are licensed under the MIT Non-Commercial License
+(MIT-NC); see LICENSE-MIT-NC. Commercial use of these modifications requires
+prior written permission from the copyright holder.

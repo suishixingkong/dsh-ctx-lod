@@ -2,7 +2,7 @@
   "name": "dsh-ctx-lod",
   "version": "0.3.0",
   "description": "Clean-room LOD context management plugin for DeepSeek Harness: lossless ctx_recall parachute, frozen LOD1/LOD2 history, and host-safe guardrails.",
-  "license": "Apache-2.0",
+  "license": "Apache-2.0 AND LicenseRef-MIT-NC",
   "keywords": [
     "dsh-plugin",
     "dsh",
@@ -46,7 +46,10 @@
     "locale/*.json",
     "cordis.patch.yml",
     "README.md",
-    "SPEC.md"
+    "SPEC.md",
+    "LICENSE",
+    "LICENSE-MIT-NC",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22",
