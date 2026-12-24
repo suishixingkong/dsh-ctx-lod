@@ -3,6 +3,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import {
   CONTEXT_LEDGER_PROJECTION_KEY,
   CONTEXT_LEDGER_STATE_VERSION,
+  CONTEXT_LEDGER_VIEW_VERSION,
   applyContextLedgerEvent,
   contextLedgerNodeOf,
   contextLedgerProjectionDefinition,
@@ -121,12 +122,14 @@ describe('ctxlod context ledger projection', () => {
     const expectedUser = messageTokens(user)
     const expectedAssistant = messageTokens(assistant)
     const expectedTools = toolsTokens(tools)
-    expect(view.version).toBe(1)
+    expect(view.version).toBe(CONTEXT_LEDGER_VIEW_VERSION)
+    expect(view.version).toBe(2)
     expect(view.estimated).toBe(true)
     expect(view.contextWindow).toBe(1_000_000)
     expect(view.systemTokens).toBe(expectedSystem)
     expect(view.developerTokens).toBe(expectedDeveloper)
     expect(view.toolsTokens).toBe(expectedTools)
+    expect(view.messageTokens).toBe(expectedDeveloper + expectedUser + expectedAssistant)
     expect(view.totalTokens).toBe(
       expectedSystem + expectedDeveloper + expectedTools + expectedUser + expectedAssistant,
     )
@@ -141,10 +144,26 @@ describe('ctxlod context ledger projection', () => {
     expect(view.meterSegments).toEqual([
       {
         key: 'node:0',
-        meter: 'prompt',
+        meter: 'system',
         layer: 0,
-        tokens: expectedSystem + expectedTools + expectedDeveloper,
-        count: 3,
+        tokens: expectedSystem,
+        count: 1,
+        interimCount: 0,
+      },
+      {
+        key: 'tools',
+        meter: 'tools',
+        layer: 0,
+        tokens: expectedTools,
+        count: 1,
+        interimCount: 0,
+      },
+      {
+        key: 'node:1',
+        meter: 'developer',
+        layer: 0,
+        tokens: expectedDeveloper,
+        count: 1,
         interimCount: 0,
       },
       {
@@ -297,6 +316,7 @@ describe('ctxlod context ledger projection', () => {
     expect(view.systemTokens).toBe(systemTokens(system))
     expect(view.developerTokens).toBe(messageTokens(developer))
     expect(view.toolsTokens).toBe(toolsTokens(tools))
+    expect(view.messageTokens).toBe(view.developerTokens + l2.tokens + l1.tokens + l0.tokens)
     expect(view.totalTokens).toBe(
       view.systemTokens + view.developerTokens + view.toolsTokens + l2.tokens + l1.tokens + l0.tokens,
     )
@@ -313,14 +333,18 @@ describe('ctxlod context ledger projection', () => {
       segment.firstId ?? null,
       segment.lastId ?? null,
     ])).toEqual([
-      ['node:0', 'prompt', 0, 3, 0, null, null],
+      ['node:0', 'system', 0, 1, 0, null, null],
+      ['tools', 'tools', 0, 1, 0, null, null],
+      ['node:1', 'developer', 0, 1, 0, null, null],
       ['card:6', 'lod', 2, 1, 0, 'L2-1', 'L2-1'],
       ['card:8', 'lod', 1, 1, 0, 'L1-2', 'L1-2'],
       ['node:9', 'raw', 0, 1, 0, null, null],
       ['card:11', 'lod', 1, 1, 1, 'S2-1', 'S2-1'],
     ])
     expect(view.meterSegments.map(segment => segment.tokens)).toEqual([
-      view.systemTokens + view.developerTokens + view.toolsTokens,
+      view.systemTokens,
+      view.toolsTokens,
+      view.developerTokens,
       CARD_BODY_TOKENS,
       CARD_BODY_TOKENS,
       messageTokens(rawC),
@@ -454,12 +478,13 @@ describe('ctxlod context ledger projection', () => {
     expect(contextLedgerProjectionDefinition.wire.summary).toBe(false)
     const empty = contextLedgerView(init())
     expect(empty).toMatchObject({
-      version: 1,
+      version: 2,
       estimated: true,
       totalTokens: 0,
       systemTokens: 0,
       developerTokens: 0,
       toolsTokens: 0,
+      messageTokens: 0,
       meterSegments: [],
       layers: [],
       archivedRawTokens: 0,
@@ -470,5 +495,24 @@ describe('ctxlod context ledger projection', () => {
     expect(parseContextLedgerView(empty)).toEqual(empty)
     expect(() => parseContextLedgerView({ ...empty, totalTokens: -1 })).toThrow()
     expect(() => parseContextLedgerView({ ...empty, meterSegments: [{ key: 'x', tokens: 1 }] })).toThrow()
+  })
+
+  it('prices image blocks with the installed token-meter structural reference heuristic', () => {
+    const imageBlock = {
+      type: 'image',
+      attachment: { id: 'img-1', width: 4096, height: 4096, mediaType: 'image/png' },
+      offloaded: false,
+    }
+    const { offloaded: _offloaded, ...reference } = imageBlock
+    const expectedImage = 4 + Math.ceil(JSON.stringify(reference).length / 4)
+    const expectedMessage = expectedImage + 4
+    const state = applyAll([
+      event(0, 'user/message', { content: [imageBlock] }),
+      event(1, 'assistant/message', textMessage('described')),
+    ])
+    const view = contextLedgerView(state)
+    expect(view.messageTokens).toBe(expectedMessage + messageTokens('described'))
+    expect(view.layers[0]!.tokens).toBe(view.messageTokens)
+    expect(parseContextLedgerView(JSON.parse(JSON.stringify(view)))).toEqual(view)
   })
 })

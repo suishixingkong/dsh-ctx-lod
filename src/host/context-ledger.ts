@@ -5,11 +5,12 @@
  * a Session record: `wire.view` exposes layer-grouped accounting totals plus
  * `meterSegments`, the same model-visible context ordered for the user meter.
  *
- * Meter token estimates intentionally follow the installed dsh-context
- * plugin's content-block estimator (text length / 4, fixed per-block and tool
- * overhead, image grid fallback). This keeps the user-visible total aligned
- * with the host-side context inspector instead of our separately calibrated
- * solver estimates.
+ * Meter token estimates intentionally mirror the installed dsh-token-meter's
+ * fixed heuristic (text length / 4, fixed per-block + role overhead, and its
+ * structural image-reference price). Categories are published separately for
+ * system prompts, tool schemas, developer injections, raw messages, and LOD
+ * cards, matching the Harness context inspector's composition buckets without
+ * applying our separately calibrated solver multiplier.
  */
 
 import { z } from 'zod'
@@ -26,9 +27,11 @@ import {
 export const CONTEXT_LEDGER_PROJECTION_KEY = 'ctxlodLayers' as const
 /** Bump whenever the persisted projection state changes shape. */
 export const CONTEXT_LEDGER_STATE_VERSION = 2 as const
+/** Wire-view shape version; v2 separates system/tools/developer categories. */
+export const CONTEXT_LEDGER_VIEW_VERSION = 2 as const
 
 export type ContextLedgerNodeKind = 'raw' | 'system' | 'developer' | 'card'
-export type ContextLedgerMeterKind = 'prompt' | 'raw' | 'lod'
+export type ContextLedgerMeterKind = 'system' | 'tools' | 'developer' | 'raw' | 'lod'
 
 export interface ContextLedgerNode {
   readonly seq: number
@@ -69,10 +72,10 @@ export interface ContextLedgerLayer {
 }
 
 /**
- * One contiguous same-kind run in model-visible context order. System prompt
- * and request-header tools share `prompt`; uncompressed messages and developer
- * injections share `raw`; folded cards keep their LOD level. Adjacent same-kind
- * pieces merge, while different kinds remain at their real context positions.
+ * One contiguous same-kind run in model-visible context order. Leading system
+ * prompts, tool schemas, developer injections, uncompressed raw messages, and
+ * folded cards each stay in their own category. Adjacent same-kind pieces
+ * merge while different kinds remain at their real context positions.
  */
 export interface ContextLedgerMeterSegment {
   readonly key: string
@@ -88,7 +91,7 @@ export interface ContextLedgerMeterSegment {
 
 /** JSON-safe value published to every Client attached to this Session. */
 export interface ContextLedgerView {
-  readonly version: 1
+  readonly version: 2
   readonly estimated: true
   /** Current model-visible surface estimate, including system and tools. */
   readonly totalTokens: number
@@ -96,6 +99,8 @@ export interface ContextLedgerView {
   readonly systemTokens: number
   readonly developerTokens: number
   readonly toolsTokens: number
+  /** All non-system, non-tool visible nodes (developer + raw + cards). */
+  readonly messageTokens: number
   /** Model-visible slices in context order; colored and summed by the Client. */
   readonly meterSegments: readonly ContextLedgerMeterSegment[]
   /** Existing ctxlod levels in descending order, then LOD0 when it has nodes. */
@@ -146,7 +151,7 @@ const contextLedgerLayerSchema = z.object({
 
 const contextLedgerMeterSegmentSchema = z.object({
   key: z.string(),
-  meter: z.enum(['prompt', 'raw', 'lod']),
+  meter: z.enum(['system', 'tools', 'developer', 'raw', 'lod']),
   layer: nonNegativeInteger,
   tokens: nonNegativeInteger,
   count: nonNegativeInteger,
@@ -156,13 +161,14 @@ const contextLedgerMeterSegmentSchema = z.object({
 }).strict()
 
 const contextLedgerViewSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   estimated: z.literal(true),
   totalTokens: nonNegativeInteger,
   contextWindow: z.number().int().positive().optional(),
   systemTokens: nonNegativeInteger,
   developerTokens: nonNegativeInteger,
   toolsTokens: nonNegativeInteger,
+  messageTokens: nonNegativeInteger,
   meterSegments: z.array(contextLedgerMeterSegmentSchema),
   layers: z.array(contextLedgerLayerSchema),
   archivedRawTokens: nonNegativeInteger,
@@ -189,110 +195,6 @@ function stringLength(value: unknown): number {
   return typeof value === 'string' ? value.length : 0
 }
 
-/*
- * Image token estimate copied in behavior from dsh-context@0.97.0's
- * tokenizer-independent grid fallback. It only runs when an image attachment
- * exposes numeric dimensions; every failure falls back to JSON length / 4.
- */
-const IMAGE_AREA = 295936
-
-function floorDiv(left: number, right: number): number { return Math.floor(left / right) }
-function ceilDiv(left: number, right: number): number { return Math.floor((left + right - 1) / right) }
-function gridTokens(height: number, width: number): number { return height * (width + 1) + 2 }
-function gridCells(pixels: number): number { return ceilDiv(floorDiv(pixels, 14), 3) }
-function gridAtArea(height: number, width: number, limit: number): {
-  gridHeight: number
-  gridWidth: number
-  bestHeight: number
-  bestWidth: number
-  numTokens: number
-} {
-  const ratio = height / width
-  const scaled = Math.sqrt((limit - 2) / ratio + 0.25) - 0.5
-  const scaledHeight = scaled * ratio
-  let bestHeight: number
-  let bestWidth: number
-  if (scaled < 1) {
-    const rows = floorDiv(limit - 2, 2)
-    bestWidth = 42
-    bestHeight = rows * 42
-  } else if (scaledHeight < 1) {
-    bestWidth = (floorDiv(limit - 2, 1) - 1) * 42
-    bestHeight = 42
-  } else {
-    const columns = Math.trunc(scaled)
-    const rows = Math.trunc(scaledHeight)
-    const scale = Math.min(columns * 42 / width, rows * 42 / height)
-    bestWidth = Math.trunc(width * scale / 14) * 14
-    bestHeight = Math.trunc(height * scale / 14) * 14
-  }
-  const heightCells = gridCells(bestHeight)
-  const widthCells = gridCells(bestWidth)
-  return {
-    gridHeight: heightCells,
-    gridWidth: widthCells,
-    bestHeight,
-    bestWidth,
-    numTokens: gridTokens(heightCells, widthCells),
-  }
-}
-
-function fittedImageGrid(width: number, height: number): {
-  gridHeight: number
-  gridWidth: number
-  bestHeight: number
-  bestWidth: number
-  numTokens: number
-} {
-  let scaledWidth = width
-  let scaledHeight = height
-  const area = scaledWidth * scaledHeight
-  if (area < IMAGE_AREA && area > 0) {
-    const scale = Math.sqrt(IMAGE_AREA / area)
-    scaledWidth = Math.trunc(scaledWidth * scale)
-    scaledHeight = Math.trunc(scaledHeight * scale)
-  }
-  const alignedWidth = ceilDiv(scaledWidth, 14) * 14
-  const alignedHeight = ceilDiv(scaledHeight, 14) * 14
-  const initial = {
-    gridHeight: gridCells(alignedHeight),
-    gridWidth: gridCells(alignedWidth),
-    bestHeight: alignedHeight,
-    bestWidth: alignedWidth,
-    numTokens: gridTokens(gridCells(alignedHeight), gridCells(alignedWidth)),
-  }
-  if (initial.numTokens <= 1024) return initial
-  const limited = gridAtArea(scaledHeight, scaledWidth, 1024)
-  if (limited.numTokens > 1024) throw new Error('image token grid does not fit')
-  return limited
-}
-
-function sameImageGrid(
-  left: ReturnType<typeof fittedImageGrid>,
-  right: ReturnType<typeof fittedImageGrid>,
-): boolean {
-  return left.gridHeight === right.gridHeight
-    && left.gridWidth === right.gridWidth
-    && left.bestHeight === right.bestHeight
-    && left.bestWidth === right.bestWidth
-    && left.numTokens === right.numTokens
-}
-
-function imageTokens(width: number, height: number): number | null {
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null
-  try {
-    let current = fittedImageGrid(width, height)
-    for (let iteration = 1; iteration < 10; iteration += 1) {
-      const next = fittedImageGrid(current.bestWidth, current.bestHeight)
-      if (sameImageGrid(current, next)) return current.numTokens
-      current = next
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
 function toolCallTokens(block: Record<string, unknown>): number {
   return Math.ceil(stringLength(block.name) / 4)
     + Math.ceil(stringLength(block.arguments) / 4)
@@ -309,18 +211,13 @@ function contentBlockTokens(block: unknown): number {
     case 'tool-call':
       return toolCallTokens(value)
     case 'image': {
-      const attachment = value.attachment
-      const dimensions = attachment !== null && typeof attachment === 'object'
-        ? attachment as { width?: unknown; height?: unknown }
-        : undefined
-      const estimated = dimensions !== undefined
-        && typeof dimensions.width === 'number'
-        && typeof dimensions.height === 'number'
-        ? imageTokens(dimensions.width, dimensions.height)
-        : null
-      if (estimated !== null) return estimated + 4
+      // Installed dsh-token-meter prices image blocks structurally and ignores
+      // an `offloaded` marker; route visual pricing is not part of this
+      // heuristic composition panel.
+      const { offloaded: _offloaded, ...reference } = value
       try {
-        return Math.ceil(JSON.stringify(value).length / 4) + 4
+        const serialized = JSON.stringify(reference)
+        return 4 + Math.ceil((typeof serialized === 'string' ? serialized.length : 0) / 4)
       } catch {
         return 4
       }
@@ -580,7 +477,8 @@ function emptyLayer(level: number): {
 
 function meterKindOf(node: ContextLedgerNode): ContextLedgerMeterKind {
   if (node.kind === 'card') return 'lod'
-  if (node.kind === 'system' || node.kind === 'developer') return 'prompt'
+  if (node.kind === 'system') return 'system'
+  if (node.kind === 'developer') return 'developer'
   return 'raw'
 }
 
@@ -625,7 +523,7 @@ export function contextLedgerView(state: ContextLedgerState): ContextLedgerView 
   }
   const placeTools = (): void => {
     if (toolsPlaced || toolsTokens <= 0) return
-    appendMeterPiece('tools', 'prompt', 0, toolsTokens)
+    appendMeterPiece('tools', 'tools', 0, toolsTokens)
     toolsPlaced = true
   }
   let systemTokens = 0
@@ -682,6 +580,7 @@ export function contextLedgerView(state: ContextLedgerState): ContextLedgerView 
 
   placeTools()
   totalTokens += toolsTokens
+  const messageTokens = Math.max(0, totalTokens - systemTokens - toolsTokens)
   const savedTokens = Math.max(0, archivedRawTokens - surfaceCardTokens)
   const savedPercent = archivedRawTokens > 0
     ? Math.round(Math.max(0, Math.min(100, savedTokens / archivedRawTokens * 100)) * 10) / 10
@@ -698,13 +597,14 @@ export function contextLedgerView(state: ContextLedgerState): ContextLedgerView 
     }))
 
   return {
-    version: 1,
+    version: CONTEXT_LEDGER_VIEW_VERSION,
     estimated: true,
     totalTokens,
     ...(state.contextWindow === undefined ? {} : { contextWindow: state.contextWindow }),
     systemTokens,
     developerTokens,
     toolsTokens,
+    messageTokens,
     meterSegments,
     layers: orderedLayers,
     archivedRawTokens,

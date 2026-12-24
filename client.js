@@ -374,6 +374,8 @@ window.__ModuleLoader__.load({
       'var(--color-amber-500)',
     ]
     const PROMPT_COLOR = 'var(--color-indigo-500)'
+    const TOOLS_COLOR = 'var(--color-cyan-500, #06b6d4)'
+    const DEVELOPER_COLOR = 'var(--color-pink-500, #ec4899)'
     const RAW_COLOR = 'var(--color-green-500)'
     const DEFAULT_METER_HEIGHT_PX = 16
     const MIN_METER_HEIGHT_PX = 8
@@ -418,13 +420,15 @@ window.__ModuleLoader__.load({
     }
 
     function meterColor(segment) {
-      if (segment.meter === 'prompt') return PROMPT_COLOR
+      if (segment.meter === 'system') return PROMPT_COLOR
+      if (segment.meter === 'tools') return TOOLS_COLOR
+      if (segment.meter === 'developer') return DEVELOPER_COLOR
       if (segment.meter === 'raw') return RAW_COLOR
       return layerColor(segment.layer)
     }
 
     function normalizeLedger(raw) {
-      if (raw === null || typeof raw !== 'object' || raw.version !== 1
+      if (raw === null || typeof raw !== 'object' || raw.version !== 2
         || !Array.isArray(raw.layers) || !Array.isArray(raw.meterSegments)) return null
       const totalTokens = finiteNumber(raw.totalTokens, -1)
       if (totalTokens < 0) return null
@@ -438,7 +442,8 @@ window.__ModuleLoader__.load({
         const layer = finiteNumber(rawSegment.layer, -1)
         const count = finiteNumber(rawSegment.count, -1)
         const interimCount = finiteNumber(rawSegment.interimCount, -1)
-        if (key.length === 0 || (meter !== 'prompt' && meter !== 'raw' && meter !== 'lod')
+        if (key.length === 0
+          || (meter !== 'system' && meter !== 'tools' && meter !== 'developer' && meter !== 'raw' && meter !== 'lod')
           || tokens < 0 || !Number.isInteger(layer) || layer < 0
           || (meter === 'lod' && layer < 1)
           || !Number.isInteger(count) || count < 0 || !Number.isInteger(interimCount) || interimCount < 0) continue
@@ -489,13 +494,18 @@ window.__ModuleLoader__.load({
         })
       }
       return {
-        version: 1,
+        version: 2,
         estimated: true,
         totalTokens,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         systemTokens: Math.max(0, finiteNumber(raw.systemTokens, 0)),
         developerTokens: Math.max(0, finiteNumber(raw.developerTokens, 0)),
         toolsTokens: Math.max(0, finiteNumber(raw.toolsTokens, 0)),
+        messageTokens: Math.max(0, finiteNumber(
+          raw.messageTokens,
+          totalTokens - Math.max(0, finiteNumber(raw.systemTokens, 0))
+            - Math.max(0, finiteNumber(raw.toolsTokens, 0)),
+        )),
         meterSegments,
         layers,
         archivedRawTokens: Math.max(0, finiteNumber(raw.archivedRawTokens, 0)),
@@ -506,8 +516,10 @@ window.__ModuleLoader__.load({
     }
 
     function meterSegmentLabel(segment) {
-      if (segment.meter === 'prompt') return '系统提示词'
-      if (segment.meter === 'raw') return '原文'
+      if (segment.meter === 'system') return '系统提示词'
+      if (segment.meter === 'tools') return '工具定义'
+      if (segment.meter === 'developer') return 'Developer 指令'
+      if (segment.meter === 'raw') return '原文（未压缩）'
       if (segment.count === 1 && segment.firstId !== undefined) {
         return 'LOD' + String(segment.layer) + ' · ' + segment.firstId
           + (segment.interimCount === 1 ? '（阶段卡）' : '')
@@ -517,13 +529,23 @@ window.__ModuleLoader__.load({
     }
 
     function meterLegendLabel(segment) {
-      if (segment.meter === 'prompt') return '系统提示词'
-      if (segment.meter === 'raw') return '原文'
+      if (segment.meter === 'system') return '系统提示词'
+      if (segment.meter === 'tools') return '工具定义'
+      if (segment.meter === 'developer') return 'Developer 指令'
+      if (segment.meter === 'raw') return '原文（未压缩）'
       return 'LOD' + String(segment.layer)
     }
 
     function meterGroupKey(segment) {
       return segment.meter === 'lod' ? 'lod:' + String(segment.layer) : segment.meter
+    }
+
+    function meterNote(segment) {
+      if (segment.meter === 'system') return '仅 system/message，与 Harness 的“系统提示词”同口径'
+      if (segment.meter === 'tools') return '来自最新请求头的工具定义，与 Harness 的“工具定义”同口径'
+      if (segment.meter === 'developer') return '计入 Harness 的“对话消息”，不属于系统提示词'
+      if (segment.meter === 'raw') return '尚未归档的原文（不含 Developer 指令与 LOD 归档卡）'
+      return 'LOD 归档卡：已压缩的旧上下文'
     }
 
     function ledgerSegments(ledger) {
@@ -560,14 +582,13 @@ window.__ModuleLoader__.load({
     }
 
     /*
-     * Anchor only the *total* to the host's contextPressure. Never use the
-     * host's contextBreakdown for our proportions: dsh-token-meter folds a
-     * ctxlod replacement without a native compaction shadow-price claim as a
-     * zero-delta event, so its message bucket permanently accumulates old
-     * history. Our own ledger correctly removes the replaced nodes; scaling
-     * its model-ordered segments to the host total preserves those LOD
-     * weights while keeping the headline aligned with the official meter.
-     * The solver's calibrated estimates remain untouched.
+     * Align only the headline total and window to the host's contextPressure.
+     * Never scale the per-category values: Harness contextBreakdown displays
+     * unscaled fixed-heuristic estimates, and provider anchoring belongs only
+     * to the occupancy figure. Harness messageTokens also keeps old messages
+     * after an unmetered ctxlod replacement; our own ledger removes the
+     * replaced surface nodes, so its category estimates describe the actual
+     * current surface. The solver's calibrated estimates remain untouched.
      */
     function anchoredLedger(ledger, pressure) {
       const pressureValue = pressure !== null && typeof pressure === 'object' ? pressure : null
@@ -579,27 +600,7 @@ window.__ModuleLoader__.load({
       if (anchor === undefined) {
         return contextWindow === ledger.contextWindow ? ledger : { ...ledger, contextWindow }
       }
-      const weights = ledger.meterSegments.map(segment => segment.tokens)
-      const weightTotal = weights.reduce((sum, value) => sum + value, 0)
-      if (!(weightTotal > 0)) return { ...ledger, totalTokens: anchor, contextWindow }
-      const exact = weights.map(weight => weight / weightTotal * anchor)
-      const scaled = exact.map(Math.floor)
-      let remainder = Math.max(0, Math.round(anchor) - scaled.reduce((sum, value) => sum + value, 0))
-      const order = exact.map((value, index) => ({ index, fraction: value - Math.floor(value) }))
-        .sort((left, right) => right.fraction - left.fraction || left.index - right.index)
-      for (let index = 0; index < order.length && remainder > 0; index += 1) {
-        scaled[order[index].index] += 1
-        remainder -= 1
-      }
-      return {
-        ...ledger,
-        totalTokens: anchor,
-        contextWindow,
-        meterSegments: ledger.meterSegments.map((segment, index) => ({
-          ...segment,
-          tokens: scaled[index],
-        })),
-      }
+      return { ...ledger, totalTokens: anchor, contextWindow }
     }
 
     /*
@@ -621,6 +622,10 @@ window.__ModuleLoader__.load({
         const rawWidthPct = usedTotal > 0 ? segment.tokens / usedTotal * 100 : 0
         const widthPct = Math.max(0, Math.min(100 - leftPct, rawWidthPct))
         cursor = leftPct + widthPct
+        // Window share corresponds to the width the same composition slice
+        // would occupy against the provider-anchored used total, mirroring
+        // Harness's bar widths while keeping the row value unscaled.
+        const anchoredTokens = usedTotal > 0 ? ledger.totalTokens * segment.tokens / usedTotal : 0
         return {
           ...segment,
           leftPct,
@@ -628,7 +633,7 @@ window.__ModuleLoader__.load({
           centerPct: leftPct + widthPct / 2,
           shareUsed: usedTotal > 0 ? Math.round(segment.tokens / usedTotal * 100) : 0,
           windowShare: contextWindow !== undefined
-            ? occupancyPercent(segment.tokens, contextWindow)
+            ? occupancyPercent(anchoredTokens, contextWindow)
             : undefined,
         }
       })
@@ -708,9 +713,7 @@ window.__ModuleLoader__.load({
             h('div', { style: style.lodTipNote },
               active.shareUsed + '% 占已用上下文'
               + (active.windowShare === undefined ? '' : ' · 占窗口 ' + active.windowShare)),
-            active.meter === 'prompt'
-              ? h('div', { style: style.lodTipNote }, '含工具定义与 Developer 指令')
-              : null)),
+            h('div', { style: style.lodTipNote }, meterNote(active)))),
           series.length === 0 ? null : h('div', {
             style: style.lodLegend,
             'data-ctxlod-legend': '',

@@ -529,17 +529,20 @@ describe('formal fold receipt conversation projection', () => {
 
 function ledgerFixture(overrides: Record<string, unknown> = {}): any {
   return {
-    version: 1,
+    version: 2,
     estimated: true,
     totalTokens: 220_000,
     contextWindow: 1_000_000,
     systemTokens: 18_000,
     developerTokens: 2_000,
     toolsTokens: 7_000,
+    messageTokens: 195_000,
     meterSegments: [
-      { key: 'node:0', meter: 'prompt', layer: 0, tokens: 67_000, count: 4, interimCount: 0 },
+      { key: 'node:0', meter: 'system', layer: 0, tokens: 18_000, count: 1, interimCount: 0 },
+      { key: 'tools', meter: 'tools', layer: 0, tokens: 7_000, count: 1, interimCount: 0 },
+      { key: 'node:1', meter: 'developer', layer: 0, tokens: 2_000, count: 1, interimCount: 0 },
       { key: 'card:8', meter: 'lod', layer: 1, tokens: 70_000, count: 1, interimCount: 0, firstId: 'L1-2', lastId: 'L1-2' },
-      { key: 'node:9', meter: 'raw', layer: 0, tokens: 60_000, count: 1, interimCount: 0 },
+      { key: 'node:9', meter: 'raw', layer: 0, tokens: 100_000, count: 1, interimCount: 0 },
       { key: 'card:11', meter: 'lod', layer: 1, tokens: 10_000, count: 1, interimCount: 1, firstId: 'S2-1', lastId: 'S2-1' },
       { key: 'card:6', meter: 'lod', layer: 2, tokens: 13_000, count: 1, interimCount: 0, firstId: 'L2-1', lastId: 'L2-1' },
     ],
@@ -555,7 +558,7 @@ function ledgerFixture(overrides: Record<string, unknown> = {}): any {
           { id: 'S2-1', seq: 11, tokens: 10_000, rawTokens: 100_000, interim: true },
         ],
       },
-      { level: 0, tokens: 60_000, count: 1, interimCount: 0, rawTokens: 0, cards: [] },
+      { level: 0, tokens: 100_000, count: 2, interimCount: 0, rawTokens: 0, cards: [] },
     ],
     archivedRawTokens: 1_300_000,
     surfaceCardTokens: 93_000,
@@ -580,22 +583,25 @@ function chipOf(out: any[], key: string): any {
 }
 
 describe('user-visible LOD context meter', () => {
-  it('anchors only the total to rc4 contextPressure and scales our own clean LOD weights', () => {
+  it('anchors only the total to rc4 contextPressure and never rescales category estimates', () => {
     const client = createClient()
     const panel = client.slots.get('conversation.session.panel.section')!.component
     const raw = ledgerFixture({
       totalTokens: 160_000,
+      systemTokens: 20_000,
+      developerTokens: 0,
+      toolsTokens: 0,
+      messageTokens: 140_000,
       meterSegments: [
-        { key: 'node:0', meter: 'prompt', layer: 0, tokens: 20_000, count: 2, interimCount: 0 },
+        { key: 'node:0', meter: 'system', layer: 0, tokens: 20_000, count: 1, interimCount: 0 },
         { key: 'card:1', meter: 'lod', layer: 1, tokens: 100_000, count: 10, interimCount: 0 },
         { key: 'node:2', meter: 'raw', layer: 0, tokens: 40_000, count: 3, interimCount: 0 },
       ],
     })
     const props = panelProps(raw, {
       contextPressure: { projectedTokens: 220_000, pressureTokens: 210_000, contextWindow: 1_000_000 },
-      // H2: an unpaired replace makes this host composition bucket drift
-      // forever. The LOD meter must not let that poisoned split change its
-      // proportions (20k / 100k / 40k here).
+      // Harness's message bucket does not discount unmetered LOD replacements;
+      // this poisoned split must not affect our clean proportions.
       contextBreakdown: { systemTokens: 0, toolsTokens: 0, messageTokens: 1_000_000 },
     })
     const out = client.render(panel, props)
@@ -608,11 +614,13 @@ describe('user-visible LOD context meter', () => {
     expect(tokens('card:1')).toBeCloseTo(62.5, 8)
     expect(tokens('node:2')).toBeCloseTo(25, 8)
     expect(tokens('node:0') + tokens('card:1') + tokens('node:2')).toBeCloseTo(100, 8)
-    expect(chipOf(out, 'prompt')?.props['aria-label']).toContain('约 2.8万 tokens')
-    // The integer scaled segments add up exactly to the anchored headline.
+    // Category figures stay as the unscaled heuristic estimates, matching the
+    // numbers Harness prints in its contextBreakdown rows.
+    expect(chipOf(out, 'system')?.props['aria-label']).toContain('系统提示词 约 2万 tokens，占已用上下文 13%')
+    expect(chipOf(out, 'raw')?.props['aria-label']).toContain('原文（未压缩） 约 4万 tokens，占已用上下文 25%')
     const total = text.match(/22万/)
     expect(total).not.toBeNull()
-    expect(segmentOf(out, 'node:0').props['aria-label']).toContain('约 2.8万 tokens，占已用上下文 13%')
+    expect(segmentOf(out, 'node:0').props['aria-label']).toContain('约 2万 tokens，占已用上下文 13%，占窗口 2.8%')
     // The host values fall back to pressureTokens and then the local ledger;
     // they never mutate the read-only projection fixture.
     const fallback = client.render(panel, panelProps(raw, {
@@ -628,7 +636,7 @@ describe('user-visible LOD context meter', () => {
     expect(raw.meterSegments[1].tokens).toBe(100_000)
   })
 
-  it('keeps a developer-only prompt segment visible despite a poisoned host breakdown', () => {
+  it('keeps developer messages as their own visible category instead of folding them into the system prompt', () => {
     const client = createClient()
     const panel = client.slots.get('conversation.session.panel.section')!.component
     const raw = ledgerFixture({
@@ -636,8 +644,9 @@ describe('user-visible LOD context meter', () => {
       systemTokens: 0,
       developerTokens: 4_000,
       toolsTokens: 0,
+      messageTokens: 10_000,
       meterSegments: [
-        { key: 'node:0', meter: 'prompt', layer: 0, tokens: 4_000, count: 1, interimCount: 0 },
+        { key: 'node:0', meter: 'developer', layer: 0, tokens: 4_000, count: 1, interimCount: 0 },
         { key: 'node:1', meter: 'raw', layer: 0, tokens: 6_000, count: 1, interimCount: 0 },
       ],
       layers: [{ level: 0, tokens: 6_000, count: 1, interimCount: 0, rawTokens: 0, cards: [] }],
@@ -648,7 +657,9 @@ describe('user-visible LOD context meter', () => {
     }))
     expect(segmentOf(out, 'node:0')).toBeDefined()
     expect(parseFloat(segmentOf(out, 'node:0').props.style.width)).toBeCloseTo(40, 8)
-    expect(chipOf(out, 'prompt')?.props['aria-label']).toContain('约 4千 tokens')
+    expect(chipOf(out, 'developer')?.props['aria-label']).toContain('Developer 指令 约 4千 tokens')
+    expect(chipOf(out, 'system')).toBeUndefined()
+    expect(chipOf(out, 'tools')).toBeUndefined()
   })
 
   it('fills the whole bar from used context, uses Chinese units and the vivid dsh-context palette', () => {
@@ -664,9 +675,7 @@ describe('user-visible LOD context meter', () => {
     expect(text).toContain('/ 1m tokens')
     expect(text).toContain('22%')
     expect(text).toContain('上下文已用')
-    expect(text).not.toContain('节省')
     expect(text).not.toContain('等效成本')
-    expect(text).not.toContain('已折叠原始')
     expect(text).not.toContain('L2-1')
     expect(text).not.toContain('L1-2')
     expect(text).not.toContain('S2-1')
@@ -678,14 +687,18 @@ describe('user-visible LOD context meter', () => {
     const meter = out.find(item => item?.props?.['data-ctxlod-meter'] !== undefined)
     expect(meter).toBeDefined()
     expect(meter.props.role).toBe('group')
-    expect(meter.props['aria-label']).toContain('系统提示词 约 6.7万 tokens，占已用上下文 30%，占窗口 6.7%')
+    expect(meter.props['aria-label']).toContain('系统提示词 约 1.8万 tokens，占已用上下文 8%，占窗口 1.8%')
+    expect(meter.props['aria-label']).toContain('工具定义 约 7千 tokens，占已用上下文 3%，占窗口 0.7%')
+    expect(meter.props['aria-label']).toContain('Developer 指令 约 2千 tokens，占已用上下文 1%，占窗口 0.2%')
     expect(meter.props['aria-label']).toContain('LOD1 · L1-2 约 7万 tokens，占已用上下文 32%，占窗口 7%')
-    expect(meter.props['aria-label']).toContain('原文 约 6万 tokens，占已用上下文 27%，占窗口 6%')
+    expect(meter.props['aria-label']).toContain('原文（未压缩） 约 10万 tokens，占已用上下文 45%，占窗口 10%')
 
     const expected = [
-      ['node:0', 0, 30.454545],
-      ['card:8', 30.454545, 31.818182],
-      ['node:9', 62.272727, 27.272727],
+      ['node:0', 0, 8.181818],
+      ['tools', 8.181818, 3.181818],
+      ['node:1', 11.363636, 0.909091],
+      ['card:8', 12.272727, 31.818182],
+      ['node:9', 44.090909, 45.454545],
       ['card:11', 89.545454, 4.545455],
       ['card:6', 94.090909, 5.909091],
     ] as const
@@ -703,13 +716,17 @@ describe('user-visible LOD context meter', () => {
     }
     expect(widthSum).toBeCloseTo(100, 5)
     expect(segmentOf(out, 'node:0').props.style.background).toBe('var(--color-indigo-500)')
+    expect(segmentOf(out, 'tools').props.style.background).toBe('var(--color-cyan-500, #06b6d4)')
+    expect(segmentOf(out, 'node:1').props.style.background).toBe('var(--color-pink-500, #ec4899)')
     expect(segmentOf(out, 'node:9').props.style.background).toBe('var(--color-green-500)')
     expect(segmentOf(out, 'card:8').props.style.background).toBe('var(--color-blue-500)')
     expect(segmentOf(out, 'card:6').props.style.background).toBe('var(--color-orange-500)')
 
-    expect(chipOf(out, 'prompt')?.props['aria-label']).toContain('系统提示词 约 6.7万 tokens，占已用上下文 30%')
+    expect(chipOf(out, 'system')?.props['aria-label']).toContain('系统提示词 约 1.8万 tokens，占已用上下文 8%')
+    expect(chipOf(out, 'tools')?.props['aria-label']).toContain('工具定义 约 7千 tokens，占已用上下文 3%')
+    expect(chipOf(out, 'developer')?.props['aria-label']).toContain('Developer 指令 约 2千 tokens，占已用上下文 1%')
     expect(chipOf(out, 'lod:1')?.props['aria-label']).toContain('LOD1 约 8万 tokens，占已用上下文 36%')
-    expect(chipOf(out, 'raw')?.props['aria-label']).toContain('原文 约 6万 tokens，占已用上下文 27%')
+    expect(chipOf(out, 'raw')?.props['aria-label']).toContain('原文（未压缩） 约 10万 tokens，占已用上下文 45%')
     expect(chipOf(out, 'lod:2')?.props['aria-label']).toContain('LOD2 约 1.3万 tokens，占已用上下文 6%')
     expect(out.some(item => item?.props?.['data-ctxlod-meter-tip'] !== undefined)).toBe(false)
 
@@ -750,9 +767,9 @@ describe('user-visible LOD context meter', () => {
     expect(focusedTip.props['data-ctxlod-meter-tip']).toBe('node:0')
     const focusedText = out.filter(item => typeof item === 'string').join('')
     expect(focusedText).toContain('系统提示词')
-    expect(focusedText).toContain('≈6.7万 tokens')
-    expect(focusedText).toContain('30% 占已用上下文 · 占窗口 6.7%')
-    expect(focusedText).toContain('含工具定义与 Developer 指令')
+    expect(focusedText).toContain('≈1.8万 tokens')
+    expect(focusedText).toContain('8% 占已用上下文 · 占窗口 1.8%')
+    expect(focusedText).toContain('仅 system/message，与 Harness 的“系统提示词”同口径')
     segmentOf(out, 'node:0').props.onBlur()
     out = client.render(panel, props)
     expect(out.some(item => item?.props?.['data-ctxlod-meter-tip'] !== undefined)).toBe(false)
@@ -769,7 +786,7 @@ describe('user-visible LOD context meter', () => {
     expect(text).not.toContain('/ 1m')
     expect(text).toContain('—')
     let sum = 0
-    for (const key of ['node:0', 'card:8', 'node:9', 'card:11', 'card:6']) {
+    for (const key of ['node:0', 'tools', 'node:1', 'card:8', 'node:9', 'card:11', 'card:6']) {
       sum += parseFloat(segmentOf(out, key).props.style.width)
     }
     expect(sum).toBeCloseTo(100, 5)
@@ -792,7 +809,7 @@ describe('user-visible LOD context meter', () => {
     const raw = ledgerFixture({
       totalTokens: 186_800,
       meterSegments: [
-        { key: 'node:0', meter: 'prompt', layer: 0, tokens: 16_800, count: 3, interimCount: 0 },
+        { key: 'node:0', meter: 'system', layer: 0, tokens: 16_800, count: 3, interimCount: 0 },
         {
           key: 'card:4', meter: 'lod', layer: 1, tokens: 100_000, count: 3, interimCount: 1,
           firstId: 'L1-1', lastId: 'L1-3',
@@ -880,8 +897,9 @@ describe('user-visible LOD context meter', () => {
       undefined,
       null,
       {},
-      { version: 1, layers: 'bad' },
-      { version: 1, totalTokens: -1, layers: [] },
+      { ...ledgerFixture(), version: 1 },
+      { version: 2, layers: 'bad' },
+      { version: 2, totalTokens: -1, layers: [] },
       {
         ...ledgerFixture(),
         meterSegments: [{ key: 'legacy', layer: 0, tokens: 10, count: 1, interimCount: 0 }],
