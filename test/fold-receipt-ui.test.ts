@@ -670,11 +670,17 @@ describe('user-visible LOD context meter', () => {
     let out = client.render(panel, props)
     const root = out.find(item => item?.props?.['data-ctxlod-panel'] !== undefined)
     expect(root).toBeDefined()
+    expect(out.find(item => item?.props?.['data-ctxlod-compression'] === 'active')).toBeDefined()
     const text = out.filter(item => typeof item === 'string').join('')
     expect(text).toContain('22万')
     expect(text).toContain('/ 1m tokens')
     expect(text).toContain('22%')
     expect(text).toContain('上下文已用')
+    expect(text).toContain('上下文压缩情况')
+    expect(text).toContain('已归档原文 ≈ 130万 → 归档卡 ≈ 9.3万 · 节省 ≈ 120.7万（92.8%）')
+    expect(text).toContain('对话消息 ≈ 19.5万 tokens（Developer ≈ 2千 + 未压缩原文 ≈ 10万 + 归档卡 ≈ 9.3万）')
+    expect(text).toContain('当前未压缩原文 ≈ 10万 tokens · 归档卡 3 张：LOD1 2 张 · LOD2 1 张')
+    expect(text).toContain('Harness 的“对话消息”不扣减 LOD 未计量替换，归档后可能偏高')
     expect(text).not.toContain('等效成本')
     expect(text).not.toContain('L2-1')
     expect(text).not.toContain('L1-2')
@@ -773,6 +779,38 @@ describe('user-visible LOD context meter', () => {
     segmentOf(out, 'node:0').props.onBlur()
     out = client.render(panel, props)
     expect(out.some(item => item?.props?.['data-ctxlod-meter-tip'] !== undefined)).toBe(false)
+  })
+
+  it('shows an idle compression summary when no LOD archive cards exist yet', () => {
+    const client = createClient()
+    const panel = client.slots.get('conversation.session.panel.section')!.component
+    const raw = ledgerFixture({
+      totalTokens: 120_000,
+      systemTokens: 20_000,
+      toolsTokens: 0,
+      developerTokens: 0,
+      messageTokens: 100_000,
+      archivedRawTokens: 0,
+      surfaceCardTokens: 0,
+      savedTokens: 0,
+      savedPercent: 0,
+      layers: [
+        { level: 0, tokens: 100_000, count: 2, interimCount: 0, rawTokens: 0, cards: [] },
+        { level: 1, tokens: 0, count: 0, interimCount: 0, rawTokens: 0, cards: [] },
+      ],
+      meterSegments: [
+        { key: 'node:0', meter: 'system', layer: 0, tokens: 20_000, count: 1, interimCount: 0 },
+        { key: 'node:1', meter: 'raw', layer: 0, tokens: 100_000, count: 2, interimCount: 0 },
+      ],
+    })
+    const out = client.render(panel, panelProps(raw))
+    expect(out.find(item => item?.props?.['data-ctxlod-compression'] === 'idle')).toBeDefined()
+    const text = out.filter(item => typeof item === 'string').join('')
+    expect(text).toContain('上下文压缩情况')
+    expect(text).toContain('尚未产生 LOD 归档卡 · 当前未压缩原文 ≈ 10万 tokens')
+    expect(text).toContain('对话消息 ≈ 10万 tokens（Developer ≈ 0 + 未压缩原文 ≈ 10万 + 归档卡 ≈ 0）')
+    expect(text).not.toContain('已归档原文 ≈')
+    expect(text).toContain('分类与 Harness 同为固定启发式估算')
   })
 
   it('keeps the used-context bar full while showing unknown window explicitly', () => {

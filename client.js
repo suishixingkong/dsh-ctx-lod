@@ -170,6 +170,18 @@ window.__ModuleLoader__.load({
         whiteSpace: 'nowrap', flex: 'none', fontVariantNumeric: 'tabular-nums',
       },
       lodChipPct: { color: 'var(--dsw-alias-label-secondary)', fontStyle: 'normal' },
+      compression: {
+        display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '8px',
+        paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l1))',
+        lineHeight: 1.55,
+      },
+      compressionTitle: { fontSize: '11px', fontWeight: 650, color: 'var(--dsw-alias-label-primary)' },
+      compressionSummary: {
+        fontSize: '12px', fontWeight: 550, color: 'var(--dsw-alias-label-primary)',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      compressionDetail: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' },
+      compressionNote: { fontSize: '10.5px', color: 'var(--dsw-alias-label-secondary)', opacity: 0.9 },
     }
 
     function shapeOf(form) {
@@ -648,6 +660,51 @@ window.__ModuleLoader__.load({
         + (segment.windowShare === undefined ? '' : '，占窗口 ' + segment.windowShare),
       ).join('；')
       const tipLeft = active === null ? 0 : Math.max(0, Math.min(100, active.centerPct))
+      const archiveLayers = ledger.layers
+        .filter(layer => layer.level >= 1 && (layer.cards.length > 0 || layer.count > 0))
+        .slice()
+        .sort((left, right) => left.level - right.level)
+      const archivedCardCount = archiveLayers.reduce(
+        (sum, layer) => sum + (layer.cards.length > 0 ? layer.cards.length : layer.count),
+        0,
+      )
+      const archiveLayerSummary = archiveLayers
+        .map(layer => 'LOD' + String(layer.level) + ' '
+          + String(layer.cards.length > 0 ? layer.cards.length : layer.count) + ' 张')
+        .join(' · ')
+      const rawLayerTokens = ledger.layers.find(layer => layer.level === 0)?.tokens ?? 0
+      const messageSummary = '对话消息 ≈ ' + formatTokens(ledger.messageTokens) + ' tokens（Developer ≈ '
+        + formatTokens(ledger.developerTokens) + ' + 未压缩原文 ≈ ' + formatTokens(rawLayerTokens)
+        + ' + 归档卡 ≈ ' + formatTokens(ledger.surfaceCardTokens) + '）'
+      const compressionBlock = archivedCardCount === 0
+        ? h('div', { style: style.compression, 'data-ctxlod-compression': 'idle' },
+          h('div', { style: style.compressionTitle }, '上下文压缩情况'),
+          h('div', {
+            style: style.compressionSummary,
+            'data-ctxlod-compression-summary': '',
+          }, '尚未产生 LOD 归档卡 · 当前未压缩原文 ≈ ' + formatTokens(rawLayerTokens) + ' tokens'),
+          h('div', { style: style.compressionDetail, 'data-ctxlod-message-summary': '' }, messageSummary),
+          h('div', { style: style.compressionNote, 'data-ctxlod-compression-note': '' },
+            '分类与 Harness 同为固定启发式估算；总计采用 Harness 的 provider 锚定口径。'))
+        : h('div', { style: style.compression, 'data-ctxlod-compression': 'active' },
+          h('div', { style: style.compressionTitle }, '上下文压缩情况'),
+          h('div', {
+            style: style.compressionSummary,
+            'data-ctxlod-compression-summary': '',
+          },
+          '已归档原文 ≈ ' + formatTokens(ledger.archivedRawTokens)
+          + ' → 归档卡 ≈ ' + formatTokens(ledger.surfaceCardTokens)
+          + ' · 节省 ≈ ' + formatTokens(ledger.savedTokens)
+          + '（' + compactNumber(ledger.savedPercent, 1) + '%）'),
+          h('div', { style: style.compressionDetail, 'data-ctxlod-message-summary': '' }, messageSummary),
+          h('div', {
+            style: style.compressionDetail,
+            'data-ctxlod-compression-layers': '',
+          },
+          '当前未压缩原文 ≈ ' + formatTokens(rawLayerTokens) + ' tokens · 归档卡 '
+          + String(archivedCardCount) + ' 张：' + archiveLayerSummary),
+          h('div', { style: style.compressionNote, 'data-ctxlod-compression-note': '' },
+            '分类为与 Harness 同口径的固定启发式估算；Harness 的“对话消息”不扣减 LOD 未计量替换，归档后可能偏高。'))
 
       return h('div', { style: style.lodCard },
         h('div', { style: style.lodBody, 'data-ctxlod-ledger': '' },
@@ -740,7 +797,8 @@ window.__ModuleLoader__.load({
             h('span', { style: style.lodChipNums },
               '≈' + formatTokens(item.tokens),
               h('em', { style: style.lodChipPct }, item.percent + '%')))
-          }))))
+          })),
+          compressionBlock))
     }
 
     const EMPTY_CONFIG_SNAPSHOT = { value: {}, writable: false, revision: 0 }
