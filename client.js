@@ -379,16 +379,16 @@ window.__ModuleLoader__.load({
      */
     const LEDGER_PROJECTION_KEY = 'ctxlodLayers'
     const LAYER_COLORS = [
-      'var(--color-blue-500)',
-      'var(--color-orange-500)',
-      'var(--color-purple-500)',
-      'var(--color-teal-500)',
-      'var(--color-amber-500)',
+      'var(--color-blue-500, #3b82f6)',
+      'var(--color-orange-500, #f97316)',
+      'var(--color-purple-500, #a855f7)',
+      'var(--color-teal-500, #14b8a6)',
+      'var(--color-amber-500, #f59e0b)',
     ]
-    const PROMPT_COLOR = 'var(--color-indigo-500)'
+    const PROMPT_COLOR = 'var(--color-indigo-500, #6366f1)'
     const TOOLS_COLOR = 'var(--color-cyan-500, #06b6d4)'
     const DEVELOPER_COLOR = 'var(--color-pink-500, #ec4899)'
-    const RAW_COLOR = 'var(--color-green-500)'
+    const RAW_COLOR = 'var(--color-green-500, #22c55e)'
     const DEFAULT_METER_HEIGHT_PX = 16
     const MIN_METER_HEIGHT_PX = 8
     const MAX_METER_HEIGHT_PX = 48
