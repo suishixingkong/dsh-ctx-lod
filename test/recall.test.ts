@@ -646,6 +646,50 @@ describe('historical LOD cards and short-id drill-down', () => {
     await expect(executeRecall(session as any, { id: 'L1-1', grep: 'ORIGINAL' })).rejects.toThrow(ToolArgsError)
   })
 
+  it('L1 drill-down skips log-only and injected reminder events, keeps omitted tool output, and resumes by explicit seq call', async () => {
+    const events = [
+      userEvent(0, 'PLAIN_QUESTION'),
+      userEvent(1, 'HUGE_INJECTED_REMINDER ' + 'x'.repeat(12_000), {
+        source: { kind: 'agent-instructions', form: 'instructions' },
+      }),
+      event(2, 'request/header', { header: { config: {}, tools: [{ name: 'huge', description: 'HEADER_NOISE '.repeat(500) }] } }),
+      assistantEvent(3, [{ type: 'tool-call', id: 'raw-read', name: 'read', arguments: '{"file_path":"notes.txt"}' }]),
+      toolCallEvent(4, 'read', { file_path: 'notes.txt' }, 'raw-read'),
+      toolResultEvent(5, 'raw-read', 'ARCHIVED_ORIGINAL_DETAIL ' + 'payload '.repeat(400)),
+      event(6, 'session/title', { title: 'noise' }),
+      assistantEvent(7, 'ACKNOWLEDGED'),
+      lodCardEvent(8, 1, [[0, 7]], 'LOD1级归档，id：L1-1\n原始步骤seq范围：0-7\n**用户**：\nPLAIN_QUESTION\n**助手回复**：\nACKNOWLEDGED', {
+        cardId: 'L1-1', childCardIds: [],
+      }),
+    ]
+    const session = new FakeSession('drill-noise-filter', events)
+    session.setSurface([8], 1)
+
+    const visible = await executeRecall(session as any, { id: 'L1-1' })
+    expect(visible.events.map(item => item.seq)).toEqual([0, 3, 5, 7])
+    expect(visible.text).toContain('ARCHIVED_ORIGINAL_DETAIL')
+    expect(visible.text).toContain('skipped 4 log-only or injected reminder event(s)')
+    expect(visible.text).not.toContain('HUGE_INJECTED_REMINDER')
+    expect(visible.text).not.toContain('HEADER_NOISE')
+    expect(visible.text).not.toContain('LOD1级归档，id：L1-1')
+
+    // Explicit seq remains a lossless escape hatch for log-level evidence.
+    const explicitHeader = await executeRecall(session as any, { seq: '2' })
+    expect(explicitHeader.text).toContain('HEADER_NOISE')
+
+    const paged = await executeRecall(session as any, { id: 'L1-1', limit: 1 })
+    expect(paged.nextSeq).toBe(3)
+    expect(paged.text).toContain('continue with ctx_recall(seq="3", include=')
+    expect(paged.text).not.toContain('ARCHIVED_ORIGINAL_DETAIL')
+    const nextPage = await executeRecall(session as any, { seq: '3..7' })
+    expect(nextPage.text).toContain('ARCHIVED_ORIGINAL_DETAIL')
+
+    await expect(executeRecall(session as any, { id: 'L1-1', offset: 3000 })).rejects.toThrow(
+      /offset applies only when the archive page contains one event.*ctx_recall\(seq="<nextSeq>"\).*query=/,
+    )
+    await expect(executeRecall(session as any, { id: 'L1-1', grep: 'ARCHIVED' })).rejects.toThrow(/grep only applies to seq mode/)
+  })
+
   it('resolves M-n media ids to the earliest raw image and returns a real image block', async () => {
     const events = [
       userEvent(0, [textBlock('first'), imageBlock('img-a', 'a.png')]),

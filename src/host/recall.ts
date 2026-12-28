@@ -68,6 +68,7 @@ import type {
 import { backgroundTasksOf } from './task-registry.js'
 import { emptyRecallUsageLedger, type RecallUsageLedger } from './usage-ledger.js'
 import { estimateTokens } from '../core/tokens.js'
+import { PERIODIC_REMINDER_KINDS } from '../core/transcript.js'
 
 const PAGE_HEADER = 'ctx_recall page\n'
 /** Headroom reserved for the truthful truncation/cursor footer. */
@@ -895,7 +896,10 @@ function buildFooter(cursor: CursorState, fallbackSeq: number, includeArg: strin
       + ' (continue with ctx_recall(seq="' + String(seq) + '", offset=' + String(cursor.nextOffset)
       + ', include=' + includeArg + grepPart + '))')
   }
-  if (cursor.nextSeq !== undefined) parts.push('nextSeq=' + String(cursor.nextSeq))
+  if (cursor.nextSeq !== undefined) {
+    parts.push('nextSeq=' + String(cursor.nextSeq)
+      + ' (continue with ctx_recall(seq="' + String(cursor.nextSeq) + '", include=' + includeArg + '))')
+  }
   return '[truncated] ' + parts.join('; ') + '\n'
 }
 
@@ -1728,7 +1732,8 @@ async function executeMediaRecall(session: Session, mediaId: string): Promise<Re
 }
 
 interface SelectedRecallOptions {
-  readonly allowOffsetFirst?: boolean
+  /** Whether the selected seqs came from an archive-id drill-down (for tailored offset guidance). */
+  readonly fromArchiveId?: boolean
   readonly leadingNote?: string
 }
 
@@ -1747,8 +1752,10 @@ async function runSelectedRecall(
   if (!single && rawArgs.grep !== undefined) {
     throw new ToolArgsError(['grep is only supported for a single-seq query; request one seq per page'])
   }
-  if (!single && rawArgs.offset !== undefined && options.allowOffsetFirst !== true) {
-    throw new ToolArgsError(['offset and grep are only supported for a single-seq query; request one seq per page'])
+  if (!single && rawArgs.offset !== undefined) {
+    throw new ToolArgsError([options.fromArchiveId === true
+      ? 'offset applies only when the archive page contains one event; this page has multiple events. Continue with ctx_recall(seq="<nextSeq>") from the footer, or search this archive with query="关键词".'
+      : 'offset and grep are only supported for a single-seq query; request one seq per page'])
   }
   if (rawArgs.grep !== undefined && rawArgs.offset !== undefined && single) {
     // grep + offset is supported below: offset is the search start position.
@@ -1815,7 +1822,7 @@ async function runSelectedRecall(
     const sep = body.length > 0 && !body.endsWith('\n') ? '\n' : ''
     const remaining = bodyBudget - body.length - sep.length
     if (index === 0) {
-      const startOffset = options.allowOffsetFirst === true ? offset : 0
+      const startOffset = 0
       if (startOffset > render.fullText.length) {
         throw new ToolArgsError(['offset ' + String(startOffset) + ' exceeds seq ' + String(render.seq) + ' text length ' + String(render.fullText.length)])
       }
@@ -2329,6 +2336,33 @@ async function executeBackgroundArtifactRecall(
   return { status: 'live', truncated: nextOffset !== undefined, ...(nextOffset === undefined ? {} : { nextOffset }), events: [], images: [], text }
 }
 
+/**
+ * Whether an event is worth showing in a default archive-id drill-down.
+ * request/header, session titles, plugin records, step envelopes and injected
+ * instruction/skill/runtime reminders are log-only or host scaffolding, not
+ * the original conversation/tool output the model is trying to recover.
+ * Explicit `ctx_recall(seq="...")` still exposes every raw event.
+ */
+function isArchiveDrilldownEvent(event: SessionEvent): boolean {
+  const type = event.type as string
+  if (type === 'assistant/message' || type === 'tool/result' || type === 'tool/ptc-dispatch') return true
+  const data = event.data as unknown
+  if (!isRecord(data)) return false
+  if (type === 'user/message') {
+    if (ownFoldSourceOf(event) !== undefined) return false
+    const source = isRecord(data.source) ? data.source : {}
+    const kind = typeof source.kind === 'string' ? source.kind : 'user'
+    return kind === 'user' || kind === 'agent-message' || kind === 'subagent-settled' || kind === 'skill-invocation'
+  }
+  if (type === 'developer/message') {
+    const message = isRecord(data.message) ? data.message : {}
+    const source = isRecord(message.source) ? message.source : {}
+    const kind = typeof source.kind === 'string' ? source.kind : undefined
+    return kind === undefined || !PERIODIC_REMINDER_KINDS.has(kind)
+  }
+  return false
+}
+
 async function executeArchiveRecall(
   session: Session,
   rawArgs: RecallArgs,
@@ -2346,14 +2380,20 @@ async function executeArchiveRecall(
   const onScreen = surfaceSet.has(target.seq)
   if (level === 1) {
     const spans = normalizeSourceSpans(target.source.sourceSpans)
-    const seqs: number[] = []
+    const rawSeqs: number[] = []
     const seen = new Set<number>()
     for (const [start, end] of spans) {
       for (let seq = start; seq <= end; seq += 1) {
-        if (seq >= 0 && seq < events.length && !seen.has(seq)) { seen.add(seq); seqs.push(seq) }
+        if (seq >= 0 && seq < events.length && !seen.has(seq)) { seen.add(seq); rawSeqs.push(seq) }
       }
     }
-    seqs.sort((a, b) => a - b)
+    rawSeqs.sort((a, b) => a - b)
+    const visibleSeqs = rawSeqs.filter(seq => {
+      const event = events[seq]
+      return event !== undefined && isArchiveDrilldownEvent(event)
+    })
+    const seqs = visibleSeqs.length > 0 ? visibleSeqs : rawSeqs
+    const skipped = rawSeqs.length - visibleSeqs.length
     let hint: string | undefined
     if (target.source.hasTurnSummary !== true) {
       const entries = restoredTurnSummaryEntries(events)
@@ -2364,9 +2404,13 @@ async function executeArchiveRecall(
           + '; read with ctx_recall(seq=' + String(match.eventSeq) + ')]\n'
       }
     }
+    const skippedNote = skipped > 0
+      ? '[ctx_recall drill-down skipped ' + String(skipped) + ' log-only or injected reminder event(s); use ctx_recall(seq="N") to inspect one explicitly]\n'
+      : ''
     return runSelectedRecall(session, seqs, rawArgs, {
-      allowOffsetFirst: true,
-      leadingNote: '[ctxlod archive | id=' + cardId + ' | level=1 | onScreen=' + String(onScreen) + ']\n' + (hint ?? ''),
+      fromArchiveId: true,
+      leadingNote: '[ctxlod archive | id=' + cardId + ' | level=1 | onScreen=' + String(onScreen) + ']\n'
+        + skippedNote + (hint ?? ''),
     })
   }
   const childSeqs: number[] = []
@@ -2379,7 +2423,7 @@ async function executeArchiveRecall(
     throw new ToolArgsError(['archive id ' + cardId + ' has no structured parentFoldSeqs to drill down'])
   }
   return runSelectedRecall(session, childSeqs, rawArgs, {
-    allowOffsetFirst: true,
+    fromArchiveId: true,
     leadingNote: '[ctxlod archive | id=' + cardId + ' | level=' + String(level) + ' | onScreen=' + String(onScreen) + ']\n',
   })
 }
