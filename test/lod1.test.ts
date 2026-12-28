@@ -60,7 +60,9 @@ describe('renderLod1Card', () => {
     expect(first.text).not.toContain('R'.repeat(300))
     expect(first.text).not.toContain('T'.repeat(1000))
     expect(first.text).not.toContain('#0]')
-    expect(first.text).not.toContain('ctx_recall')
+    expect(first.text).toContain('**原文召回提示**')
+    expect(first.text).toContain('ctx_recall(seq="3")')
+    expect(first.text).toContain('ctx_recall(id="L1-1", query="关键词")')
   })
 
   it('emits structured source metadata with short ids, coverage anchors and token stats', () => {
@@ -87,6 +89,34 @@ describe('renderLod1Card', () => {
     expect(card.source.rawTokens).toBeGreaterThan(card.source.cardTokens)
     expect(card.source.cardTokens).toBe(estimateTokens(card.text))
     expect(card.source.cardId).not.toContain('ctxlod')
+  })
+
+  it('adds copy-ready recall hints only for substantial or failed omitted tool results', () => {
+    const events: any[] = [
+      userEvent(0, 'inspect the report'),
+      toolCallEvent(1, 'read', { file_path: 'reports/notes.txt' }, 'h1'),
+      toolResultEvent(2, 'h1', 'SECRET_MARKER ' + 'detail '.repeat(300)),
+      toolCallEvent(3, 'write', { file_path: 'scratch.txt' }, 'h2'),
+      toolResultEvent(4, 'h2', 'ok'),
+      assistantEvent(5, 'done'),
+    ]
+    const plan = planFoldSpan({ events, surfaceNodes: events.map(e => Number(e.seq)) }, 0, 5)
+    const card = renderLod1Card({ events, plan, configHash: 'cfg-hints', cardId: 'L1-2' })
+    expect(card.text).toContain('**原文召回提示**')
+    expect(card.text).toContain('- 原始结果 seq=2（read reports/notes.txt）：`ctx_recall(seq="2")`')
+    expect(card.text).toContain('- 关键词检索本归档：`ctx_recall(id="L1-2", query="关键词")`')
+    expect(card.text).not.toContain('ctx_recall(seq="4")')
+    expect(card.text).not.toContain('SECRET_MARKER')
+    expect(card.source.cardTokens).toBe(estimateTokens(card.text))
+
+    const small: any[] = [
+      userEvent(0, 'just say ok'),
+      toolCallEvent(1, 'read', { file_path: 'tiny.txt' }, 'h3'),
+      toolResultEvent(2, 'h3', 'ok'),
+      assistantEvent(3, 'ok'),
+    ]
+    const smallPlan = planFoldSpan({ events: small, surfaceNodes: small.map(e => Number(e.seq)) }, 0, 3)
+    expect(renderLod1Card({ events: small, plan: smallPlan, configHash: 'cfg' }).text).not.toContain('**原文召回提示**')
   })
 
   it('collects standard-mode native tool/call writes with cwd-relative source-first archive files', () => {

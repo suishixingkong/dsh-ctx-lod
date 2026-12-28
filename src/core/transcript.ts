@@ -39,7 +39,22 @@ export interface TranscriptBuild {
   readonly images: TranscriptImage[]
   readonly mediaRefs: LodMediaRef[]
   readonly metrics: OmittedMetrics
+  /** Heavy or failed raw tool results worth pointing at from the frozen card. */
+  readonly recallTargets: readonly TranscriptRecallTarget[]
 }
+
+/** A concrete raw log event omitted from an LOD1 card that can be recalled by seq. */
+export interface TranscriptRecallTarget {
+  readonly seq: number
+  readonly tool: string
+  readonly label: string
+  readonly tokens: number
+  readonly failed: boolean
+}
+
+/** Only outputs large enough to hide useful source detail get a per-result recall hint. */
+const RECALL_HINT_MIN_OUTPUT_TOKENS = 128
+const MAX_RECALL_HINT_TARGETS = 3
 
 /** Periodic injected reminders are omitted from LOD1 body; other contexts keep anchors. */
 export const PERIODIC_REMINDER_KINDS: ReadonlySet<string> = new Set([
@@ -252,6 +267,8 @@ export function buildTranscript(events: readonly SessionEvent[], options: Transc
   const indexLines: string[] = []
   const anchors = new ToolAnchorBuilder()
   const metrics: OmittedMetrics = { reasoningTokens: 0, toolArgsTokens: 0, toolOutTokens: 0, imageCount: 0 }
+  const recallCallInfo = new Map<string, { tool: string; label: string }>()
+  const recallCandidates: TranscriptRecallTarget[] = []
   const registry = options.mediaRegistry ?? buildMediaRegistry(events)
   const images: TranscriptImage[] = []
   const mediaRefs: LodMediaRef[] = []
@@ -431,6 +448,16 @@ export function buildTranscript(events: readonly SessionEvent[], options: Transc
       }
     }
     metrics.toolArgsTokens += estimateTokens(argumentsText)
+    if (callId !== undefined) {
+      const filePath = argText(args, 'file_path') ?? argText(args, 'filePath') ?? argText(args, 'path')
+      const description = argText(args, 'description')
+      const label = (name === 'read' || name === 'read_image') && filePath !== undefined
+        ? name + ' ' + oneLine(filePath, 100)
+        : description !== undefined
+          ? name + ': ' + oneLine(description, 100)
+          : name
+      recallCallInfo.set(callId, { tool: name, label })
+    }
     if (name === 'skill') {
       if (nested && rootCallId !== undefined) {
         anchors.observeCall({
@@ -471,7 +498,20 @@ export function buildTranscript(events: readonly SessionEvent[], options: Transc
   ): void => {
     observeToolImages(blocks, seq)
     metrics.reasoningTokens += reasoningTokensOf(blocks)
-    metrics.toolOutTokens += estimateTokens(joinTextBlocks(textStrings(blocks)))
+    const outputTokens = estimateTokens(joinTextBlocks(textStrings(blocks)))
+    metrics.toolOutTokens += outputTokens
+    if (callId !== undefined) {
+      const captured = recallCallInfo.get(callId)
+      if (captured !== undefined && (isError || outputTokens >= RECALL_HINT_MIN_OUTPUT_TOKENS)) {
+        recallCandidates.push({
+          seq,
+          tool: captured.tool,
+          label: captured.label,
+          tokens: outputTokens,
+          failed: isError,
+        })
+      }
+    }
     if (isError && callId !== undefined) {
       const watched = failureWatchedCalls.get(callId)
       if (watched !== undefined) {
@@ -627,5 +667,9 @@ export function buildTranscript(events: readonly SessionEvent[], options: Transc
   flushIndexOps()
   indexLines.push(...anchors.finish().lines)
   emitIndexOps()
-  return { lines, images, mediaRefs, metrics }
+  const recallTargets = recallCandidates
+    .sort((a, b) => Number(b.failed) - Number(a.failed) || b.tokens - a.tokens || a.seq - b.seq)
+    .slice(0, MAX_RECALL_HINT_TARGETS)
+    .sort((a, b) => a.seq - b.seq)
+  return { lines, images, mediaRefs, metrics, recallTargets }
 }

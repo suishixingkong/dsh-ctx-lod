@@ -1,6 +1,6 @@
 LOD1级归档，id：{{cardId}}
 原始步骤seq范围：{{seqRange}}
 
-{{body}}
+{{body}}{{recallHints}}
 
 ---

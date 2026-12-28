@@ -32,6 +32,28 @@ import { collectLod1Anchors } from './lod2.js'
 const LOD1_CARD_TEMPLATE = readTemplate('formats/lod1-card.txt')
 const LOD1_SEGMENT_TEMPLATE = readTemplate('formats/lod1-segment-card.txt')
 
+/**
+ * Tell the model what was omitted and give copy-ready recall calls. This lives
+ * inside the frozen card (not a per-step reminder) so the prompt prefix stays
+ * stable. Cards without any substantial omitted tool result keep their old
+ * compact shape.
+ */
+function renderRecallHints(transcript: TranscriptBuild, cardId: string | undefined): string {
+  const targets = transcript.recallTargets
+  if (targets.length === 0) return ''
+  const lines = [
+    '**原文召回提示**：本卡已省略原始工具输出、文件正文、报错堆栈与推理。若当前问题依赖这些被省略的具体事实，回答前必须先使用 `ctx_recall` 核对；不要仅凭本卡猜测，也不要在未尝试召回前回答 UNKNOWN。',
+  ]
+  for (const target of targets) {
+    const kind = target.failed ? '失败结果' : '原始结果'
+    lines.push('- ' + kind + ' seq=' + String(target.seq) + '（' + target.label + '）：`ctx_recall(seq="' + String(target.seq) + '")`')
+  }
+  lines.push(cardId === undefined
+    ? '- 关键词检索原文：`ctx_recall(query="关键词")`'
+    : '- 关键词检索本归档：`ctx_recall(id="' + cardId + '", query="关键词")`')
+  return '\n\n' + lines.join('\n')
+}
+
 export interface Lod1RenderInput {
   readonly events: readonly SessionEvent[]
   readonly plan: FoldSpanPlan
@@ -287,6 +309,7 @@ export function renderLod1Card(input: Lod1RenderInput): Lod1RenderResult {
       cardId: stage ? (segmentId as string) : (cardId ?? UNASSIGNED_LOD1_CARD_ID),
       seqRange: range,
       body,
+      recallHints: stage ? '' : renderRecallHints(transcript, cardId),
     },
     stage ? 'formats/lod1-segment-card.txt' : 'formats/lod1-card.txt',
   )

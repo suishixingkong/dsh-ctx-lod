@@ -30,7 +30,7 @@ These UTF-8 (no BOM) text files are the editable, persistent prompt/format templ
 
 ## formats/
 
-- `lod1-card.txt`: pure-Markdown LOD1 turn archive. Placeholders: `{{cardId}}`, `{{seqRange}}`, `{{body}}`.
+- `lod1-card.txt`: pure-Markdown LOD1 turn archive. Placeholders: `{{cardId}}`, `{{seqRange}}`, `{{body}}`, `{{recallHints}}` (empty for turns without substantial/failed omitted tool output).
   Generated head: `LOD1级归档，id：{{cardId}}` / `原始步骤seq范围：{{seqRange}}`; ends with `---`.
 - `lod1-segment-card.txt`: pure-Markdown LOD1 intra-turn segment archive. Placeholders: `{{cardId}}`, `{{seqRange}}`, `{{body}}`.
   Head: `LOD1级阶段归档，id：{{cardId}}（不含开头用户提问）` / `原始步骤seq范围：{{seqRange}}`; ends with `---`.
