@@ -273,7 +273,7 @@ describe('Cordis host entry', () => {
     const { ctx, tools, sections } = createPluginContext()
     apply(ctx, {})
     expect(tools.map(tool => tool.name)).toEqual(['ctx_recall'])
-    expect(tools[0].description).toContain('仅当上下文中出现')
+    expect(tools[0].description).toContain('回答前必须先调用 ctx_recall 核对')
     expect(tools[0].description).toContain('ctx_recall(id="L3-1")')
     expect(sections).toHaveLength(0)
     ctx.dispose()

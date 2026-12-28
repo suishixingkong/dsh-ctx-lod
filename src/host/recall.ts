@@ -2973,12 +2973,11 @@ export function createRecallTool(options: RecallToolOptions = {}) {
   return defineTool({
     name: 'ctx_recall',
     description: [
-      '仅当上下文中出现“LOD1级归档”“LOD2级归档”“LOD3级归档”等归档内容，且当前任务确实需要核对被省略的原始细节或图片时按需使用；上下文未出现归档时无需调用。',
-      '1. 按归档编号展开下级：ctx_recall(id="L3-1") 查看其包含的 LOD2，ctx_recall(id="L2-1") 查看其包含的 LOD1，ctx_recall(id="L1-3") 查看其覆盖的原始事件；返回文本按 16KB 分页，可用 offset / limit 续页。',
-      '2. 关键词检索：ctx_recall(query="关键词") 搜索全会话原始日志事件，或 ctx_recall(id="L2-1", query="关键词") 仅在指定归档覆盖的原始范围内搜索；返回命中的 seq 与上下文片段，可用 offset / limit / nextOffset 续页。',
-      '2b. 结构化筛选：可与 query 组合或单独使用 file="src/foo.ts"（涉及文件路径）、tool="read"（工具名，含 PTC 嵌套调用）与 errorsOnly=true（仅失败调用/报错结果）；继续排除系统提示与历史 ctx_recall 回声。',
-      '3. 媒体直达：ctx_recall(id="M-1") 直接返回对应原始图片块。',
-      '4. 精确查原文：ctx_recall(seq="17") 或 ctx_recall(seq="10..30") 读取指定原始日志事件（含工具配对结果与图片），单 seq 支持 offset / grep 翻页。',
+      '归档卡只保留压缩提纲；原始工具输出、文件正文、报错堆栈、原始推理与图片本体在被归档时已被省略。只要当前问题依赖归档轮次中的具体事实（文件内容、精确字符串或数值、代码、命令或测试输出、报错细节）而卡片没有，回答前必须先调用 ctx_recall 核对：不得仅凭归档卡猜测，也不得在未尝试召回前回答“无法确定/UNKNOWN”。闲聊、常识、当前上下文已可见的内容不要调用。',
+      '1. 优先查具体事实：ctx_recall(query="关键词") 搜索全会话原始日志；ctx_recall(id="L1-1", query="关键词") 只在指定归档覆盖范围内搜索。返回命中的 seq 与上下文片段，可用 offset / limit / nextOffset 续页；也可组合 file="src/foo.ts"、tool="read"、errorsOnly=true 精确筛选。',
+      '2. 精确取原文：ctx_recall(seq="20") 或 ctx_recall(seq="13..24") 读取指定原始事件（含工具配对结果与图片）。多事件页被截断时，按 footer 里给出的 nextSeq 直接调用 ctx_recall(seq="...")；offset 只用于单个 seq 或仅覆盖一个事件的归档，不能用于多事件 id 下钻。单 seq 支持 offset / grep 翻页。',
+      '3. 按归档编号浏览：ctx_recall(id="L1-1") 返回该 L1 覆盖的有效原始事件（默认跳过 request/header、标题、插件记录与被注入的长提醒；需要某个日志级事件时显式用 seq）。ctx_recall(id="L2-1") 返回其直接下级 LOD1 卡，ctx_recall(id="L3-1") 返回下级 LOD2 卡。多事件页满时用 footer 的 nextSeq 调用续页。',
+      '4. 媒体直达：ctx_recall(id="M-1") 直接返回对应原始图片块。',
       '5. 归档盘点与后台预烤：已出现归档且需要核对时，ctx_recall(list=true) 可列出已上屏归档与尚未上屏的正式编号后台记录（L1-N 的实时 summaryStatus，以及预烤 L2-N 等 artifact），并附一行主题速览/关键文件、压缩收益与纯内存后台成本账单、后台烘焙任务快照（waiting-cache / baking / cooling-down / failed / rejected、耗时、尝试次数与 lastError）和诊断。后台 LOD1 可直接用 ctx_recall(id="L1-N") 取回；已就绪的摘要会合并进完整有效内容。',
       '6. 区间轻量预览：ctx_recall(id="L1-1..L1-3") 或 ctx_recall(id="L2-1..L2-3") 按序返回最多 10 张卡的主题、范围、关键文件与压缩比，不展开原文；按 16KB 分页并支持 offset/nextOffset。',
     ].join('\n'),
@@ -2987,7 +2986,7 @@ export function createRecallTool(options: RecallToolOptions = {}) {
     parameters: {
       id: {
         type: 'string',
-        description: 'Official archive id such as L1-3, L2-1, L3-1, or media id M-1. Case-insensitive. An on-screen LOD2+ returns its direct child cards and an on-screen LOD1 returns its covered raw events. Before on-screen: a turn-bound LOD1 brick returns its full effective LOD1 text (attached ready summary; real-time summaryStatus in the header), and a prebaked L2+ artifact returns its frozen artifact text. Old brick:<turnStartSeq>-<turnEndSeq> and turn:<n> are compatibility aliases for background LOD1 only.',
+        description: 'Official archive id such as L1-3, L2-1, L3-1, or media id M-1. Case-insensitive. A committed LOD2+ returns its direct child cards; an on-screen LOD1 returns its effective original events (skipping log-only events and injected reminders by default). Before on-screen: a turn-bound LOD1 brick returns its full effective LOD1 text (attached ready summary; real-time summaryStatus in the header) and a prebaked L2+ artifact returns its frozen artifact text. Old brick:<turnStartSeq>-<turnEndSeq> and turn:<n> are compatibility aliases for background LOD1 only.',
       },
       query: {
         type: 'string',
@@ -2999,7 +2998,7 @@ export function createRecallTool(options: RecallToolOptions = {}) {
       },
       offset: {
         type: 'integer',
-        description: 'Non-negative paging offset: character offset for seq / single-card pages; skipped match count for query pages; character offset into the first child for id drill-down. Continue with nextOffset.',
+        description: 'Non-negative paging offset. For a single seq or a single-event page it is a character offset; for query pages it is the skipped match count; for single-child/id preview pages it offsets the card body. It is NOT valid for multi-event archive drill-down: continue with ctx_recall(seq="<nextSeq>") from the footer, or add query to search.',
       },
       limit: {
         type: 'integer',
