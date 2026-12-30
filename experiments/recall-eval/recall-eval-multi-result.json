@@ -1,0 +1,434 @@
+[
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "no-hint",
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "no-hint",
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "arm": "no-hint",
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true
+  }
+]

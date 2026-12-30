@@ -1,0 +1,56 @@
+[
+  {
+    "scenario": "timeout-config",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 1,
+    "answer": "该季度报告里，重试机制的超时时间上限是 **3750 毫秒**（约 3.75 秒；报告中记为 `RETRY_TIMEOUT_MS = 3750`）。"
+  },
+  {
+    "scenario": "timeout-config",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 2,
+    "answer": "根据 reports/quarterly.txt 的原文内容，报告末尾给出的配置项为：\n\n```\nRETRY_TIMEOUT_MS = 3750\n```\n\n也就是说，重试机制的超时时间上限是 **3750 毫秒**（约 3.75 秒）。"
+  },
+  {
+    "scenario": "error-stack",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 3,
+    "answer": "读取 `reports/quarterly.txt` 的原始输出（seq=2）末尾附有一段 traceback：\n\n```\nTraceback (most recent call last):\n  File \"ledger/export.py\", line 88, in flush\nTypeError: Cannot read properties of undefined (reading 'l"
+  },
+  {
+    "scenario": "error-stack",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 2,
+    "answer": "退回到原报告正文后，可以看到崩溃的详细信息。报告末尾记录的堆栈如下：\n\n```\nTraceback (most recent call last):\n  File \"ledger/export.py\", line 88, in flush\nTypeError: Cannot read properties of undefined (reading 'ledgerRow')\n```\n\n也就是说，`"
+  },
+  {
+    "scenario": "total-rows",
+    "repeat": 0,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 1,
+    "answer": "我重新核对了原始读取结果（seq=2）。报告末尾明确写有 `TOTAL_ROWS=1048576`，因此数据总行数是 **1,048,576 行**。\n\n但需要注意：实际打印出来的明细行只有 row 0 到 row 159，共 160 行，之后就是该汇总字段。也就是说，文件正文里只列出了 160 行样本，而 `TOTAL_ROWS` 声明总计 1,048,576 行。若你在核对两者是否一致，这个差"
+  },
+  {
+    "scenario": "total-rows",
+    "repeat": 1,
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 1,
+    "answer": "已核对原始文件内容（seq=2）。报告末尾显式标注：\n\n**TOTAL_ROWS=1048576**，即数据总行数为 **1,048,576 行**（2²⁰）。\n\n补充几点观察，避免误读：\n- 实际在归档中可见的 `row N:` 明细行只从 row 0 排到 row 159（共 160 行），说明工具输出是截断显示，末尾的 `TOTAL_ROWS` 才是完整行数的权威值。\n- 行号顺序有跳变（例"
+  }
+]

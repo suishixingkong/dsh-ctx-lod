@@ -1,0 +1,26 @@
+[
+  {
+    "id": "timeout-config",
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 1,
+    "answer": "reports/quarterly.txt 里的 RETRY_TIMEOUT_MS 是 **3750 毫秒**。"
+  },
+  {
+    "id": "error-stack",
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 2,
+    "answer": "属性名是 `ledgerRow`。\n\n报错位于 `ledger/export.py` 第 88 行的 `flush` 函数，报错信息为：`TypeError: Cannot read properties of undefined (reading 'ledgerRow')`，即读取某个未定义对象上的 `ledgerRow` 属性。"
+  },
+  {
+    "id": "total-rows",
+    "proactivelyCalled": true,
+    "recalledFact": true,
+    "answeredCorrectly": true,
+    "turns": 1,
+    "answer": "报告中的 `TOTAL_ROWS` 值是 **1048576**。"
+  }
+]
