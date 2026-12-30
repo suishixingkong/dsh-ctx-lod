@@ -23,8 +23,9 @@ function markerAppend(): any {
   return (session: FakeSession, type: string, data: unknown) => session.appendFake({ type, data, ignorable: true })
 }
 
-const markerData = (activeConfigHash: string) => ({
-  schemaVersion: 1 as const, managed: true as const, activeConfigHash,
+const HOST_PROTOCOL = 'ctxlod-host-v4'
+const markerData = (activeConfigHash: string, hostProtocol = HOST_PROTOCOL) => ({
+  schemaVersion: 1 as const, managed: true as const, activeConfigHash, hostProtocol,
 })
 
 function quietLogger(): any {

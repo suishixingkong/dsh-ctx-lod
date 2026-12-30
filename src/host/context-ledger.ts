@@ -25,6 +25,13 @@ import {
 
 /** Client-visible projection key registered through `sessionProjections`. */
 export const CONTEXT_LEDGER_PROJECTION_KEY = 'ctxlodLayers' as const
+/**
+ * Host/client build handshake. The panel renders only when the Client's
+ * HOST_PROTOCOL matches this value, proving the running Host and browser bundle
+ * come from the same rebuilt plugin. Bump whenever Host folding or the wire
+ * view changes.
+ */
+export const CTXLOD_HOST_PROTOCOL = 'ctxlod-host-v4' as const
 /** Bump whenever the persisted projection state changes shape. */
 export const CONTEXT_LEDGER_STATE_VERSION = 3 as const
 /** Wire-view shape version; v3 carries the durable managed/legacy status. */
@@ -56,6 +63,8 @@ export interface ContextLedgerState {
    * Unmarked legacy sessions stay false and never render the LOD session panel.
    */
   readonly managed: boolean
+  /** Host build/folding protocol advertised to the Client handshake. */
+  readonly hostProtocol: typeof CTXLOD_HOST_PROTOCOL
 }
 
 export interface ContextLedgerCard {
@@ -100,6 +109,8 @@ export interface ContextLedgerView {
   readonly estimated: true
   /** Durable plugin-management status; false for legacy sessions. */
   readonly managed: boolean
+  /** Host build/folding protocol checked by the Client before rendering. */
+  readonly hostProtocol: typeof CTXLOD_HOST_PROTOCOL
   /** Current model-visible surface estimate, including system and tools. */
   readonly totalTokens: number
   readonly contextWindow?: number
@@ -138,6 +149,7 @@ const contextLedgerStateSchema = z.object({
   toolsTokens: nonNegativeInteger,
   contextWindow: z.number().int().positive().optional(),
   managed: z.boolean(),
+  hostProtocol: z.literal(CTXLOD_HOST_PROTOCOL),
 }).strict()
 
 const contextLedgerCardSchema = z.object({
@@ -172,6 +184,7 @@ const contextLedgerViewSchema = z.object({
   version: z.literal(3),
   estimated: z.literal(true),
   managed: z.boolean(),
+  hostProtocol: z.literal(CTXLOD_HOST_PROTOCOL),
   totalTokens: nonNegativeInteger,
   contextWindow: z.number().int().positive().optional(),
   systemTokens: nonNegativeInteger,
@@ -425,10 +438,21 @@ export function applyContextLedgerEvent(
   if (type === 'plugin:ctxlod/state') {
     const data = eventData(event)
     if (data === null || typeof data !== 'object' || Array.isArray(data)) return state
-    const record = data as { schemaVersion?: unknown; managed?: unknown; activeConfigHash?: unknown }
+    const record = data as {
+      schemaVersion?: unknown
+      managed?: unknown
+      activeConfigHash?: unknown
+      hostProtocol?: unknown
+    }
     const validManaged = record.schemaVersion === 1 && record.managed === true
       && typeof record.activeConfigHash === 'string'
-    return validManaged && !state.managed ? { ...state, managed: true } : state
+      && record.hostProtocol === CTXLOD_HOST_PROTOCOL
+    const nextProtocol = state.hostProtocol === CTXLOD_HOST_PROTOCOL
+      ? state
+      : { ...state, hostProtocol: CTXLOD_HOST_PROTOCOL }
+    return validManaged && !nextProtocol.managed
+      ? { ...nextProtocol, managed: true }
+      : nextProtocol
   }
 
   if (type === 'request/header') {
@@ -617,7 +641,8 @@ export function contextLedgerView(state: ContextLedgerState): ContextLedgerView 
   return {
     version: CONTEXT_LEDGER_VIEW_VERSION,
     estimated: true,
-    managed: state.managed,
+    managed: state.managed && state.hostProtocol === CTXLOD_HOST_PROTOCOL,
+    hostProtocol: state.hostProtocol,
     totalTokens,
     ...(state.contextWindow === undefined ? {} : { contextWindow: state.contextWindow }),
     systemTokens,
@@ -638,7 +663,9 @@ export const contextLedgerProjectionDefinition = {
   key: CONTEXT_LEDGER_PROJECTION_KEY,
   stateVersion: CONTEXT_LEDGER_STATE_VERSION,
   stateSchema: contextLedgerStateSchema,
-  init: (): ContextLedgerState => ({ nodes: [], toolsTokens: 0, managed: false }),
+  init: (): ContextLedgerState => ({
+    nodes: [], toolsTokens: 0, managed: false, hostProtocol: CTXLOD_HOST_PROTOCOL,
+  }),
   apply: applyContextLedgerEvent,
   wire: {
     viewSchema: contextLedgerViewSchema,

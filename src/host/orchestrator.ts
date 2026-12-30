@@ -60,6 +60,7 @@ import {
   type OrchestratorDiagnostics,
   type PrebakeDispatchDiagnostic,
 } from '../types.js'
+import { CTXLOD_HOST_PROTOCOL } from './context-ledger.js'
 import {
   FoldConflictError,
   commitHigherLodFold,
@@ -833,6 +834,7 @@ export class Orchestrator {
         schemaVersion: 1,
         managed: true,
         activeConfigHash: this.configHash,
+        hostProtocol: CTXLOD_HOST_PROTOCOL,
         calibrationK: Number(k.toFixed(6)),
       }
       await safeAppendLodRecord(session, record)
@@ -852,6 +854,7 @@ export class Orchestrator {
         schemaVersion: 1,
         managed: true,
         activeConfigHash: this.configHash,
+        hostProtocol: CTXLOD_HOST_PROTOCOL,
         ...(state.lastPersistedK === undefined
           ? (state.calibrated ? { calibrationK: Number(state.calibrator.k.toFixed(6)) } : {})
           : { calibrationK: Number(state.lastPersistedK.toFixed(6)) }),

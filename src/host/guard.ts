@@ -19,6 +19,10 @@ import {
   type TurnSegmentRecord,
   type TurnSummaryRecord,
 } from '../types.js'
+import {
+  CTXLOD_HOST_PROTOCOL,
+  type ContextLedgerState,
+} from './context-ledger.js'
 
 export const STATE_RECORD_TYPE = 'plugin:ctxlod/state' as const
 export const ARTIFACT_RECORD_TYPE = 'plugin:ctxlod/artifact' as const
@@ -277,6 +281,7 @@ export function createOverflowBridge(
 
 export interface SessionGuardOptions {
   configHash: string
+  projectionStateOf?: (session: Session) => ContextLedgerState | undefined
   logger?: GuardLogger
   appendRecord?: AppendRecord
   recallToolName?: string
@@ -292,6 +297,7 @@ export interface SessionGuardOptions {
  */
 export class SessionGuard {
   readonly configHash: string
+  private readonly projectionStateOf?: (session: Session) => ContextLedgerState | undefined
   private readonly logger: GuardLogger
   private readonly appendRecord: AppendRecord
   private readonly recallToolName: string
@@ -307,6 +313,7 @@ export class SessionGuard {
 
   constructor(options: SessionGuardOptions) {
     this.configHash = options.configHash
+    this.projectionStateOf = options.projectionStateOf
     this.logger = options.logger ?? console
     this.appendRecord = options.appendRecord ?? hostAppendRecord
     this.recallToolName = options.recallToolName ?? RECALL_TOOL_NAME
@@ -398,6 +405,12 @@ export class SessionGuard {
 
     const stateRecord = findStateRecord(events)
     if (stateRecord !== undefined) {
+      const projection = this.projectionStateOf?.(session)
+      if (projection !== undefined && !projection.managed) {
+        // A stale or mismatched Host projection must not mark a session healthy.
+        this.classes.set(id, 'legacy')
+        return 'legacy'
+      }
       this.stateRecords.set(id, stateRecord)
       this.classes.set(id, 'managed')
       return 'managed'
@@ -423,6 +436,7 @@ export class SessionGuard {
         schemaVersion: 1,
         managed: true,
         activeConfigHash: this.configHash,
+        hostProtocol: CTXLOD_HOST_PROTOCOL,
       }
       let lastError: unknown
       for (let attempt = 0; attempt < 8; attempt++) {

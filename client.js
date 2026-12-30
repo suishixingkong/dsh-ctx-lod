@@ -18,6 +18,11 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'ctxlod'
+    // Must match the Host's CTXLOD_HOST_PROTOCOL in src/host/context-ledger.ts.
+    // A stale client bundle or a Host without the rebuilt LOD engine never
+    // renders the LOD panel, rather than showing a misleading healthy-looking
+    // meter that cannot fold.
+    const HOST_PROTOCOL = 'ctxlod-host-v4'
 
     const GROUPS = [
       {
@@ -441,6 +446,7 @@ window.__ModuleLoader__.load({
 
     function normalizeLedger(raw) {
       if (raw === null || typeof raw !== 'object' || raw.version !== 3 || raw.managed !== true
+        || raw.hostProtocol !== HOST_PROTOCOL
         || !Array.isArray(raw.layers) || !Array.isArray(raw.meterSegments)) return null
       const totalTokens = finiteNumber(raw.totalTokens, -1)
       if (totalTokens < 0) return null
@@ -509,6 +515,7 @@ window.__ModuleLoader__.load({
         version: 3,
         estimated: true,
         managed: true,
+        hostProtocol: HOST_PROTOCOL,
         totalTokens,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         systemTokens: Math.max(0, finiteNumber(raw.systemTokens, 0)),

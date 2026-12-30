@@ -22,6 +22,7 @@ import type { ForkLookup, ForkPersistenceLike } from './fork-inheritance.js'
 import { Config as ConfigSchema, DEFAULT_WINDOW_RATIOS, liveConfig } from '../config.js'
 import { mergeRecallUsageLedgers } from './usage-ledger.js'
 import {
+  CTXLOD_HOST_PROTOCOL,
   contextLedgerProjectionDefinition,
   CONTEXT_LEDGER_PROJECTION_KEY,
 } from './context-ledger.js'
@@ -282,6 +283,7 @@ export function apply(ctx: Context, rawConfig: Config = {}): void {
   const configHash = computeConfigHash({
     mode: resolvedConfig.mode,
     rules: resolvedConfig.hashRules,
+    hostProtocol: CTXLOD_HOST_PROTOCOL,
     ...(resolvedConfig.summaryProvider === undefined || resolvedConfig.summaryModel === undefined
       ? {}
       : {
@@ -289,8 +291,10 @@ export function apply(ctx: Context, rawConfig: Config = {}): void {
           summaryModel: resolvedConfig.summaryModel,
         }),
   })
+  let projectionHandle: { stateOf?(session: any): any; dispose?: () => Promise<void> } | undefined
   const guard = new SessionGuard({
     configHash,
+    projectionStateOf: session => projectionHandle?.stateOf?.(session),
     logger: ctx.logger,
     appendRecord: undefined,
   })
@@ -419,9 +423,9 @@ export function apply(ctx: Context, rawConfig: Config = {}): void {
     let disposeHandle: (() => void) | undefined
     const release = (): void => {
       active = false
-      const dispose = disposeHandle
+      projectionHandle = undefined
+      disposeHandle?.()
       disposeHandle = undefined
-      if (dispose !== undefined) dispose()
     }
     // The service can be reloaded independently of this plugin. Bind the
     // handle to the injected child scope rather than the plugin-wide
@@ -435,8 +439,14 @@ export function apply(ctx: Context, rawConfig: Config = {}): void {
     void (async () => {
       try {
         const registered = await registrar.register(contextLedgerProjectionDefinition) as {
+          stateOf?(session: any): any
           dispose?: () => Promise<void>
         }
+        if (!active || tornDown) {
+          void registered?.dispose?.()
+          return
+        }
+        projectionHandle = registered
         const dispose = typeof registered?.dispose === 'function'
           ? () => { void Promise.resolve(registered.dispose!()).catch(() => {}) }
           : undefined

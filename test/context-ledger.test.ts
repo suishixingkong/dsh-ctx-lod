@@ -8,6 +8,7 @@ import {
   contextLedgerNodeOf,
   contextLedgerProjectionDefinition,
   contextLedgerView,
+  CTXLOD_HOST_PROTOCOL,
   parseContextLedgerView,
   type ContextLedgerState,
 } from '../src/host/context-ledger.js'
@@ -114,7 +115,7 @@ describe('ctxlod context ledger projection', () => {
       event(5, 'request/context', { contextWindow: 1_000_000 }),
       // Solver calibration is deliberately not applied to this read-only UI
       // projection: its display totals follow the host inspector estimate.
-      event(6, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', calibrationK: 1.5 }),
+      event(6, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL, calibrationK: 1.5 }),
     ])
     const view = contextLedgerView(state)
     const expectedSystem = systemTokens(system)
@@ -494,6 +495,7 @@ describe('ctxlod context ledger projection', () => {
       savedTokens: 0,
       savedPercent: 0,
     })
+    expect(empty.hostProtocol).toBe(CTXLOD_HOST_PROTOCOL)
     expect(parseContextLedgerView(empty)).toEqual(empty)
     expect(() => parseContextLedgerView({ ...empty, totalTokens: -1 })).toThrow()
     expect(() => parseContextLedgerView({ ...empty, meterSegments: [{ key: 'x', tokens: 1 }] })).toThrow()
@@ -511,21 +513,23 @@ describe('ctxlod context ledger projection', () => {
 
     // Invalid state records must not flip a legacy session to managed.
     for (const bad of [
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: false, activeConfigHash: 'h' }),
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true }),
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 2, managed: true, activeConfigHash: 'h' }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: false, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, hostProtocol: CTXLOD_HOST_PROTOCOL }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 2, managed: true, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', hostProtocol: 'ctxlod-host-v3' }),
     ]) {
       expect(applyContextLedgerEvent(legacy, bad)).toBe(legacy)
     }
 
-    const marker = event(3, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h' })
+    const marker = event(3, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL })
     const managed = applyAll([...conversation, marker])
     expect(managed.managed).toBe(true)
     expect(contextLedgerView(managed).managed).toBe(true)
+    expect(contextLedgerView(managed).hostProtocol).toBe(CTXLOD_HOST_PROTOCOL)
     expect(parseContextLedgerView(contextLedgerView(managed)).managed).toBe(true)
     // A later valid marker is idempotent and preserves state identity.
     expect(applyContextLedgerEvent(managed, event(4, 'plugin:ctxlod/state', {
-      schemaVersion: 1, managed: true, activeConfigHash: 'h2',
+      schemaVersion: 1, managed: true, activeConfigHash: 'h2', hostProtocol: CTXLOD_HOST_PROTOCOL,
     }))).toBe(managed)
   })
 

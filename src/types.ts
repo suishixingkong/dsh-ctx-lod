@@ -212,6 +212,8 @@ export interface CtxlodStateRecord {
   readonly schemaVersion: 1
   readonly managed: true
   readonly activeConfigHash: string
+  /** Host build/folding protocol matched by the Client before rendering LOD UI. */
+  readonly hostProtocol: string
   /** Last stable route calibration factor persisted by this process. */
   readonly calibrationK?: number
 }
