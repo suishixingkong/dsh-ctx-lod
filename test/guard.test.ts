@@ -278,6 +278,31 @@ describe('new vs legacy session isolation', () => {
     expect(agent.restrictions).toEqual([])
   })
 
+  it('re-evaluates a cached legacy session when it was observed being created', async () => {
+    const session = new FakeSession('race-adopt')
+    const guard = new SessionGuard({ configHash: 'cfg-race', appendRecord: markerAppend() })
+    guard.noteSessionCreated(session as any)
+    ;(session as any).header = { version: 4, id: 'race-adopt', createdAt: 0, isSeeded: false }
+    // First pass (e.g. session/created racing ahead of initialization) sees no
+    // conversation, but the session was already classified legacy by a prior
+    // projection; adoptBeforeStep must clear that stale cache.
+    session.appendFake(event(0, 'permission/preset', { preset: 'workspace-write' }))
+    ;(guard as any).classes.set('race-adopt', 'legacy')
+    expect(await guard.adoptBeforeStep(session as any)).toBe('managed')
+    expect(guard.isManaged(session as any)).toBe(true)
+    expect(findStateRecord(session.events as any)).toEqual(markerData('cfg-race'))
+    guard.dispose()
+  })
+
+  it('does not adopt an old unmarked session that was never observed being created', async () => {
+    const old = new FakeSession('old-unmarked', [userEvent(0, 'old chat')])
+    const guard = new SessionGuard({ configHash: 'cfg-old', appendRecord: markerAppend() })
+    expect(await guard.adoptBeforeStep(old as any)).toBe('legacy')
+    expect(old.events).toHaveLength(1)
+    expect(findStateRecord(old.events as any)).toBeUndefined()
+    guard.dispose()
+  })
+
   it('adopts a fresh session when session/created precedes agent/created with startup source', async () => {
     const listeners = new Map<string, Function>()
     const guard = new SessionGuard({ configHash: 'cfg-startup', appendRecord: markerAppend() })

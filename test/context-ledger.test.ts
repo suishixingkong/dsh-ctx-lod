@@ -472,7 +472,7 @@ describe('ctxlod context ledger projection', () => {
 
   it('publishes the rc4 projection key/version and falls back cleanly on absent or invalid wire values', () => {
     expect(CONTEXT_LEDGER_PROJECTION_KEY).toBe('ctxlodLayers')
-    expect(CONTEXT_LEDGER_STATE_VERSION).toBe(3)
+    expect(CONTEXT_LEDGER_STATE_VERSION).toBe(6)
     expect(contextLedgerProjectionDefinition.key).toBe(CONTEXT_LEDGER_PROJECTION_KEY)
     expect(contextLedgerProjectionDefinition.stateVersion).toBe(CONTEXT_LEDGER_STATE_VERSION)
     // The full layer/card inspector is on demand. Session-list summaries omit
@@ -513,13 +513,21 @@ describe('ctxlod context ledger projection', () => {
 
     // Invalid state records must not flip a legacy session to managed.
     for (const bad of [
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: false, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL }),
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, hostProtocol: CTXLOD_HOST_PROTOCOL }),
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 2, managed: true, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL }),
-      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', hostProtocol: 'ctxlod-host-v3' }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: false, activeConfigHash: 'h' }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 2, managed: true, activeConfigHash: 'h' }),
     ]) {
       expect(applyContextLedgerEvent(legacy, bad)).toBe(legacy)
     }
+
+    // Older sessions were marked before hostProtocol existed; a valid legacy
+    // shape still proves durable management and must stay visible for the
+    // current Host build.
+    const legacyShapeMarker = event(3, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h' })
+    const legacyManaged = applyAll([...conversation, legacyShapeMarker])
+    expect(legacyManaged.managed).toBe(true)
+    expect(contextLedgerView(legacyManaged).managed).toBe(true)
+    expect(contextLedgerView(legacyManaged).hostProtocol).toBe(CTXLOD_HOST_PROTOCOL)
 
     const marker = event(3, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL })
     const managed = applyAll([...conversation, marker])
@@ -529,8 +537,47 @@ describe('ctxlod context ledger projection', () => {
     expect(parseContextLedgerView(contextLedgerView(managed)).managed).toBe(true)
     // A later valid marker is idempotent and preserves state identity.
     expect(applyContextLedgerEvent(managed, event(4, 'plugin:ctxlod/state', {
-      schemaVersion: 1, managed: true, activeConfigHash: 'h2', hostProtocol: CTXLOD_HOST_PROTOCOL,
+      schemaVersion: 1, managed: true, activeConfigHash: 'h2',
     }))).toBe(managed)
+  })
+
+  it('hides a marked session once the native compactor has rewritten its surface', () => {
+    const marker = event(0, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h' })
+    const conversation = [
+      event(1, 'user/message', { content: [{ type: 'text', text: 'long original question' }], source: { kind: 'user' } }, 'append'),
+      event(2, 'assistant/message', { message: { role: 'assistant', content: [{ type: 'text', text: 'long original answer' }] } }, 'append'),
+    ]
+    const healthy = applyAll([marker, ...conversation])
+    expect(contextLedgerView(healthy).managed).toBe(true)
+    expect(contextLedgerView(healthy).nativeCompacted).toBe(false)
+
+    for (const comp of [
+      event(3, 'compaction/start', { compactionId: 'c1', turn: 1 }),
+      event(3, 'compaction/summary', { compactionId: 'c1', turn: 1, summary: [] }),
+      event(3, 'compaction/end', { compactionId: 'c1', turn: 1 }),
+      event(3, 'user/message', { source: { kind: 'compact-checkpoint' }, content: [{ type: 'text', text: 'checkpoint' }] }, 'append'),
+    ]) {
+      const polluted = applyAll([marker, ...conversation, comp])
+      expect(polluted.nativeCompacted).toBe(true)
+      const view = contextLedgerView(polluted)
+      expect(view.nativeCompacted).toBe(true)
+      expect(view.managed).toBe(false)
+      expect(parseContextLedgerView(view).managed).toBe(false)
+    }
+
+    // Tool-result pruning is routine and healthy; it must NOT hide the panel.
+    const pruned = applyAll([marker, ...conversation, event(3, 'compaction/prune', {
+      shadowedRange: { start: 1, end: 1 }, shadowedSeqs: [1], shadowedTokenCount: 10,
+    })])
+    expect(pruned.nativeCompacted).toBe(false)
+    expect(contextLedgerView(pruned).managed).toBe(true)
+
+    // One polluted event is enough and later marker refreshes cannot clear it.
+    const polluted = applyAll([marker, ...conversation, event(3, 'compaction/end', { compactionId: 'c1', turn: 1 })])
+    const refreshed = applyContextLedgerEvent(polluted, event(4, 'plugin:ctxlod/state', {
+      schemaVersion: 1, managed: true, activeConfigHash: 'h2',
+    }))
+    expect(contextLedgerView(refreshed).managed).toBe(false)
   })
 
   it('prices image blocks with the installed token-meter structural reference heuristic', () => {

@@ -32,8 +32,16 @@ export const CONTEXT_LEDGER_PROJECTION_KEY = 'ctxlodLayers' as const
  * view changes.
  */
 export const CTXLOD_HOST_PROTOCOL = 'ctxlod-host-v4' as const
-/** Bump whenever the persisted projection state changes shape. */
-export const CONTEXT_LEDGER_STATE_VERSION = 3 as const
+/**
+ * Bump whenever the persisted projection state changes shape OR its fold
+ * semantics change, so stale checkpoint rows are discarded and refolded.
+ * v4: accept durable markers that predate the hostProtocol handshake.
+ * v5: hide the panel for sessions the native compactor has polluted
+ *     (compaction/start|summary|end or a surfaced compact-checkpoint).
+ * v6: tool-result `compaction/prune` is routine, not native-compaction pollution;
+ *     old v5 rows that treated it as pollution must be refolded.
+ */
+export const CONTEXT_LEDGER_STATE_VERSION = 6 as const
 /** Wire-view shape version; v3 carries the durable managed/legacy status. */
 export const CONTEXT_LEDGER_VIEW_VERSION = 3 as const
 
@@ -65,6 +73,12 @@ export interface ContextLedgerState {
   readonly managed: boolean
   /** Host build/folding protocol advertised to the Client handshake. */
   readonly hostProtocol: typeof CTXLOD_HOST_PROTOCOL
+  /**
+   * The native compactor wrote to this session (summary, prune, or a surfaced
+   * checkpoint). ctxlod cannot archive such a surface safely, so the Client
+   * must stay hidden even though the historical durable marker exists.
+   */
+  readonly nativeCompacted: boolean
 }
 
 export interface ContextLedgerCard {
@@ -111,6 +125,8 @@ export interface ContextLedgerView {
   readonly managed: boolean
   /** Host build/folding protocol checked by the Client before rendering. */
   readonly hostProtocol: typeof CTXLOD_HOST_PROTOCOL
+  /** True when the native compactor rewrote this session; ctxlod hides its panel. */
+  readonly nativeCompacted: boolean
   /** Current model-visible surface estimate, including system and tools. */
   readonly totalTokens: number
   readonly contextWindow?: number
@@ -150,6 +166,7 @@ const contextLedgerStateSchema = z.object({
   contextWindow: z.number().int().positive().optional(),
   managed: z.boolean(),
   hostProtocol: z.literal(CTXLOD_HOST_PROTOCOL),
+  nativeCompacted: z.boolean(),
 }).strict()
 
 const contextLedgerCardSchema = z.object({
@@ -185,6 +202,7 @@ const contextLedgerViewSchema = z.object({
   estimated: z.literal(true),
   managed: z.boolean(),
   hostProtocol: z.literal(CTXLOD_HOST_PROTOCOL),
+  nativeCompacted: z.boolean(),
   totalTokens: nonNegativeInteger,
   contextWindow: z.number().int().positive().optional(),
   systemTokens: nonNegativeInteger,
@@ -318,6 +336,23 @@ const TOKEN_NODE_TYPES = new Set([
   'tool/result',
 ])
 
+/**
+ * Native compactor lifecycle events that mean this Session's surface is being
+ * rewritten by the built-in compactor (not ctxlod). ctxlod must never claim it
+ * can archive such a session reliably, so its LOD panel stays hidden. A
+ * `compact-checkpoint` LLM source, surfaced through a user message, is the
+ * durable proof in the message itself and is checked in isNativeCompactionCheckpoint.
+ *
+ * `compaction/prune` is deliberately NOT a signal: it is the deterministic
+ * tool-result pruner's routine head/middle/tail trim of long tool outputs,
+ * observed in healthy ctxlod sessions too.
+ */
+const NATIVE_COMPACTION_TYPES = new Set([
+  'compaction/start',
+  'compaction/summary',
+  'compaction/end',
+])
+
 function eventType(event: SessionEvent): string {
   return String((event as unknown as { type?: unknown }).type ?? '')
 }
@@ -328,6 +363,17 @@ function eventData(event: SessionEvent): unknown {
 
 function eventSurfaceOp(event: SessionEvent): unknown {
   return (event as unknown as { surfaceOp?: unknown }).surfaceOp
+}
+
+/** The native compactor's surfaced checkpoint is a `user/message` with source.kind = compact-checkpoint. */
+function isNativeCompactionCheckpoint(event: SessionEvent): boolean {
+  if (eventType(event) !== 'user/message') return false
+  const data = eventData(event)
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return false
+  const record = data as { source?: unknown; message?: { source?: unknown } }
+  const source = record.message?.source ?? record.source
+  return source !== null && typeof source === 'object'
+    && (source as { kind?: unknown }).kind === 'compact-checkpoint'
 }
 
 /** Support both `{ message }` envelopes and user/developer top-level content. */
@@ -435,6 +481,10 @@ export function applyContextLedgerEvent(
 ): ContextLedgerState {
   const type = eventType(event)
 
+  if (NATIVE_COMPACTION_TYPES.has(type)) {
+    return state.nativeCompacted ? state : { ...state, nativeCompacted: true }
+  }
+
   if (type === 'plugin:ctxlod/state') {
     const data = eventData(event)
     if (data === null || typeof data !== 'object' || Array.isArray(data)) return state
@@ -442,11 +492,9 @@ export function applyContextLedgerEvent(
       schemaVersion?: unknown
       managed?: unknown
       activeConfigHash?: unknown
-      hostProtocol?: unknown
     }
     const validManaged = record.schemaVersion === 1 && record.managed === true
       && typeof record.activeConfigHash === 'string'
-      && record.hostProtocol === CTXLOD_HOST_PROTOCOL
     const nextProtocol = state.hostProtocol === CTXLOD_HOST_PROTOCOL
       ? state
       : { ...state, hostProtocol: CTXLOD_HOST_PROTOCOL }
@@ -480,6 +528,11 @@ export function applyContextLedgerEvent(
   const op = eventSurfaceOp(event)
   if (op === 'append') {
     const node = contextLedgerNodeOf(event)
+    const nextCompacted = state.nativeCompacted || isNativeCompactionCheckpoint(event)
+    if (nextCompacted && !state.nativeCompacted) {
+      const nextNodes = node === undefined ? state.nodes : [...state.nodes, node]
+      return { ...state, nodes: nextNodes, nativeCompacted: true }
+    }
     return node === undefined ? state : { ...state, nodes: [...state.nodes, node] }
   }
   if (op !== null && typeof op === 'object' && !Array.isArray(op)) {
@@ -641,8 +694,12 @@ export function contextLedgerView(state: ContextLedgerState): ContextLedgerView 
   return {
     version: CONTEXT_LEDGER_VIEW_VERSION,
     estimated: true,
-    managed: state.managed && state.hostProtocol === CTXLOD_HOST_PROTOCOL,
+    // A session the native compactor has claimed keeps its durable marker, but
+    // ctxlod can no longer archive it reliably: expose it as unmanaged so the
+    // Client hides the LOD panel instead of showing a lying healthy meter.
+    managed: state.managed && state.hostProtocol === CTXLOD_HOST_PROTOCOL && !state.nativeCompacted,
     hostProtocol: state.hostProtocol,
+    nativeCompacted: state.nativeCompacted,
     totalTokens,
     ...(state.contextWindow === undefined ? {} : { contextWindow: state.contextWindow }),
     systemTokens,
@@ -665,6 +722,7 @@ export const contextLedgerProjectionDefinition = {
   stateSchema: contextLedgerStateSchema,
   init: (): ContextLedgerState => ({
     nodes: [], toolsTokens: 0, managed: false, hostProtocol: CTXLOD_HOST_PROTOCOL,
+    nativeCompacted: false,
   }),
   apply: applyContextLedgerEvent,
   wire: {

@@ -447,6 +447,7 @@ window.__ModuleLoader__.load({
     function normalizeLedger(raw) {
       if (raw === null || typeof raw !== 'object' || raw.version !== 3 || raw.managed !== true
         || raw.hostProtocol !== HOST_PROTOCOL
+        || raw.nativeCompacted === true
         || !Array.isArray(raw.layers) || !Array.isArray(raw.meterSegments)) return null
       const totalTokens = finiteNumber(raw.totalTokens, -1)
       if (totalTokens < 0) return null
@@ -516,6 +517,7 @@ window.__ModuleLoader__.load({
         estimated: true,
         managed: true,
         hostProtocol: HOST_PROTOCOL,
+        nativeCompacted: false,
         totalTokens,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         systemTokens: Math.max(0, finiteNumber(raw.systemTokens, 0)),
@@ -848,6 +850,7 @@ window.__ModuleLoader__.load({
       const projector = typeof props.useProjection === 'function' ? props.useProjection : undefined
       const raw = projector === undefined ? undefined : projector(LEDGER_PROJECTION_KEY)
       const pressure = projector === undefined ? undefined : projector('contextPressure')
+      if (raw && typeof raw === 'object' && raw.nativeCompacted === true) return null
       const base = normalizeLedger(raw)
       const ledger = base === null ? null : anchoredLedger(base, pressure)
       if (ledger === null || ledger.totalTokens <= 0) return null

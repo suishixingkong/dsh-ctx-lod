@@ -55,28 +55,69 @@ export type AppendRecord = (
   data: AppendLodRecordData,
 ) => SessionSeq
 
-/** Route to the host's generic append helper without widening its public data map. */
+/** Route to the host's generic append helper, with a direct-append fallback. */
 const hostAppendRecord: AppendRecord = (session, type, data) => {
-  switch (type) {
-    case ARTIFACT_RECORD_TYPE:
-      return appendPluginRecord(session, ARTIFACT_RECORD_TYPE, data as LodArtifactRecord)
-    case LOD1_BRICK_RECORD_TYPE:
-      return appendPluginRecord(
-        session,
-        LOD1_BRICK_RECORD_TYPE,
-        data as Lod1BrickRecord,
-      )
-    case TURN_SUMMARY_RECORD_TYPE:
-      return appendPluginRecord(
-        session,
-        TURN_SUMMARY_RECORD_TYPE,
-        data as TurnSummaryRecord,
-      )
-    case STATE_RECORD_TYPE:
-      return appendPluginRecord(session, STATE_RECORD_TYPE, data as CtxlodStateRecord)
-    case TURN_SEGMENT_RECORD_TYPE:
-      return appendPluginRecord(session, TURN_SEGMENT_RECORD_TYPE, data as TurnSegmentRecord)
+  try {
+    switch (type) {
+      case ARTIFACT_RECORD_TYPE:
+        return appendPluginRecord(session, ARTIFACT_RECORD_TYPE, data as LodArtifactRecord)
+      case LOD1_BRICK_RECORD_TYPE:
+        return appendPluginRecord(
+          session,
+          LOD1_BRICK_RECORD_TYPE,
+          data as Lod1BrickRecord,
+        )
+      case TURN_SUMMARY_RECORD_TYPE:
+        return appendPluginRecord(
+          session,
+          TURN_SUMMARY_RECORD_TYPE,
+          data as TurnSummaryRecord,
+        )
+      case STATE_RECORD_TYPE:
+        return appendPluginRecord(session, STATE_RECORD_TYPE, data as CtxlodStateRecord)
+      case TURN_SEGMENT_RECORD_TYPE:
+        return appendPluginRecord(session, TURN_SEGMENT_RECORD_TYPE, data as TurnSegmentRecord)
+    }
+  } catch (error) {
+    // In the running Desktop host the live Session instance can come from a
+    // different Session class copy than the one appendPluginRecord's private
+    // brand check expects ("Receiver must be an instance of class Session").
+    // Fall back to the public append path: a plugin record is an ignorable
+    // non-surface event, which DSH accepts through Session.append too.
+    if (!isPrivateBrandMismatch(error)) throw error
   }
+  return appendDirectRecord(session, type, data)
+}
+
+function isPrivateBrandMismatch(error: unknown): boolean {
+  return error instanceof Error && /instance of class Session/i.test(error.message)
+}
+
+function appendDirectRecord(session: Session, type: AppendLodRecordType, data: AppendLodRecordData): SessionSeq {
+  const anySession = session as unknown as Record<string, any>
+  // DSH's public Session.append builds the event itself and cannot set the
+  // envelope's `ignorable: true`, so a direct public append would make the
+  // record look like an unknown *required* event on reload. Use the session's
+  // commit primitive, which validates the event's surface metadata (a plain
+  // plugin record is a non-surface ignorable event), publishes it to
+  // listeners and persists it through SessionData just like append().
+  if (typeof anySession.commit === 'function' && typeof anySession.log?.push === 'function') {
+    const event = {
+      type,
+      seq: anySession.log.length,
+      time: Date.now(),
+      data,
+      ignorable: true,
+    }
+    const entry = typeof anySession.publicationEntry === 'function' ? anySession.publicationEntry() : undefined
+    anySession.commit(event, entry)
+    return event.seq as SessionSeq
+  }
+  if (typeof anySession.append === 'function') {
+    const appended = anySession.append(type, data)
+    return appended.seq as SessionSeq
+  }
+  throw new Error(`dsh-ctx-lod: session exposes no record commit for ${type}`)
 }
 
 export type SessionClassification = 'managed' | 'legacy' | 'unknown'
@@ -199,11 +240,18 @@ export async function safeAppendLodRecord(
     stored === undefined
     || storedType !== type
     || stored.ignorable !== true
-    || pluginRecordOf(stored)?.type !== type
+    || (pluginRecordOf(stored)?.type !== type
+      && !isDirectIgnorableRecord(stored, type))
   ) {
     throw new Error(`dsh-ctx-lod: ${type} record at seq ${String(seq)} is missing ignorable:true or is unreadable`)
   }
   return Number(seq)
+}
+
+/** A directly appended event carries the ignorable envelope without a plugin-record brand. */
+function isDirectIgnorableRecord(stored: unknown, type: string): boolean {
+  const event = stored as { type?: unknown; ignorable?: unknown }
+  return event.type === type && event.ignorable === true
 }
 
 export class CompactionConflictError extends Error {
@@ -334,6 +382,14 @@ export class SessionGuard {
     }))
     this.listeners.push(ctx.on('agent/created', async ({ agent, source }) => {
       if (source === 'resume') this.createdWhileActive.delete(String(agent.session.id))
+      // A fresh agent must be able to adopt even if an earlier session/created
+      // classification raced ahead of initialization and cached legacy.
+      const id = String(agent.session.id)
+      if (source !== 'resume') {
+        this.classes.delete(id)
+        this.pending.delete(id)
+        this.createdWhileActive.add(id)
+      }
       await this.registerAgent(agent, { allowAdoptNew: source !== 'resume' })
       return undefined
     }))
@@ -357,6 +413,29 @@ export class SessionGuard {
   /** Record a session as observed newly created (also useful for host adapters/tests). */
   noteSessionCreated(session: Pick<Session, 'id'>): void {
     if (!this.disposed) this.createdWhileActive.add(String(session.id))
+  }
+
+  /**
+   * Called from agent/pre-step for an unclassified session. A session that was
+   * seen being created while this plugin is active but was initially judged
+   * legacy (for example because classification raced before the first
+   * non-conversation initialization events) must be re-evaluated before the
+   * first model step instead of staying stuck without its durable marker.
+   */
+  async adoptBeforeStep(
+    session: Session,
+    options: { allowAdoptNew?: boolean } = {},
+  ): Promise<SessionClassification> {
+    if (this.disposed) return 'unknown'
+    const id = String(session.id)
+    const cached = this.classes.get(id)
+    if (cached === 'managed') return 'managed'
+    if (cached === 'legacy' && !this.createdWhileActive.has(id)) return 'legacy'
+    if (cached === 'legacy') {
+      this.classes.delete(id)
+      this.pending.delete(id)
+    }
+    return this.classify(session, { allowAdoptNew: options.allowAdoptNew ?? true })
   }
 
   isManaged(session: Pick<Session, 'id'> | undefined): boolean {
@@ -405,12 +484,6 @@ export class SessionGuard {
 
     const stateRecord = findStateRecord(events)
     if (stateRecord !== undefined) {
-      const projection = this.projectionStateOf?.(session)
-      if (projection !== undefined && !projection.managed) {
-        // A stale or mismatched Host projection must not mark a session healthy.
-        this.classes.set(id, 'legacy')
-        return 'legacy'
-      }
       this.stateRecords.set(id, stateRecord)
       this.classes.set(id, 'managed')
       return 'managed'

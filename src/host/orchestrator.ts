@@ -695,7 +695,17 @@ export class Orchestrator {
 
   attach(ctx: Context): void {
     this.listeners.push(ctx.on('agent/pre-step', async (payload, next): Promise<PreStepDecision> => {
-      if (this.disposed || !this.guard.isManaged(payload.agent.session) || payload.signal.aborted) {
+      if (this.disposed || payload.signal.aborted) {
+        return next()
+      }
+      try {
+        if (!this.guard.isManaged(payload.agent.session)) {
+          await this.guard.adoptBeforeStep(payload.agent.session)
+        }
+      } catch (error: unknown) {
+        this.logger.warn('dsh-ctx-lod: pre-step adoption check skipped: ' + errorMessage(error))
+      }
+      if (!this.guard.isManaged(payload.agent.session)) {
         return next()
       }
       try {

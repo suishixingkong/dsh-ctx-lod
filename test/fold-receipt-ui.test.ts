@@ -533,6 +533,7 @@ function ledgerFixture(overrides: Record<string, unknown> = {}): any {
     estimated: true,
     managed: true,
     hostProtocol: 'ctxlod-host-v4',
+    nativeCompacted: false,
     totalTokens: 220_000,
     contextWindow: 1_000_000,
     systemTokens: 18_000,
@@ -953,6 +954,7 @@ describe('user-visible LOD context meter', () => {
         meterSegments: [{ key: 'bad-layer', meter: 'lod', layer: 0, tokens: 10, count: 1, interimCount: 0 }],
       },
       ledgerFixture({ totalTokens: 0, meterSegments: [], layers: [] }),
+      ledgerFixture({ nativeCompacted: true }),
     ]) {
       const out = client.render(panel, panelProps(raw))
       expect(out).toEqual([])
