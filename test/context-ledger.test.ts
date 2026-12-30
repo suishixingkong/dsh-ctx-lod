@@ -114,7 +114,7 @@ describe('ctxlod context ledger projection', () => {
       event(5, 'request/context', { contextWindow: 1_000_000 }),
       // Solver calibration is deliberately not applied to this read-only UI
       // projection: its display totals follow the host inspector estimate.
-      event(6, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, calibrationK: 1.5 }),
+      event(6, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', calibrationK: 1.5 }),
     ])
     const view = contextLedgerView(state)
     const expectedSystem = systemTokens(system)
@@ -123,8 +123,9 @@ describe('ctxlod context ledger projection', () => {
     const expectedAssistant = messageTokens(assistant)
     const expectedTools = toolsTokens(tools)
     expect(view.version).toBe(CONTEXT_LEDGER_VIEW_VERSION)
-    expect(view.version).toBe(2)
+    expect(view.version).toBe(3)
     expect(view.estimated).toBe(true)
+    expect(view.managed).toBe(true)
     expect(view.contextWindow).toBe(1_000_000)
     expect(view.systemTokens).toBe(expectedSystem)
     expect(view.developerTokens).toBe(expectedDeveloper)
@@ -470,7 +471,7 @@ describe('ctxlod context ledger projection', () => {
 
   it('publishes the rc4 projection key/version and falls back cleanly on absent or invalid wire values', () => {
     expect(CONTEXT_LEDGER_PROJECTION_KEY).toBe('ctxlodLayers')
-    expect(CONTEXT_LEDGER_STATE_VERSION).toBe(2)
+    expect(CONTEXT_LEDGER_STATE_VERSION).toBe(3)
     expect(contextLedgerProjectionDefinition.key).toBe(CONTEXT_LEDGER_PROJECTION_KEY)
     expect(contextLedgerProjectionDefinition.stateVersion).toBe(CONTEXT_LEDGER_STATE_VERSION)
     // The full layer/card inspector is on demand. Session-list summaries omit
@@ -478,8 +479,9 @@ describe('ctxlod context ledger projection', () => {
     expect(contextLedgerProjectionDefinition.wire.summary).toBe(false)
     const empty = contextLedgerView(init())
     expect(empty).toMatchObject({
-      version: 2,
+      version: 3,
       estimated: true,
+      managed: false,
       totalTokens: 0,
       systemTokens: 0,
       developerTokens: 0,
@@ -495,6 +497,36 @@ describe('ctxlod context ledger projection', () => {
     expect(parseContextLedgerView(empty)).toEqual(empty)
     expect(() => parseContextLedgerView({ ...empty, totalTokens: -1 })).toThrow()
     expect(() => parseContextLedgerView({ ...empty, meterSegments: [{ key: 'x', tokens: 1 }] })).toThrow()
+    expect(() => parseContextLedgerView({ ...empty, managed: 'yes' })).toThrow()
+  })
+
+  it('publishes managed status only after a valid durable ctxlod state marker', () => {
+    const conversation = [
+      event(0, 'user/message', { content: [{ type: 'text', text: 'legacy conversation' }] }),
+      event(1, 'assistant/message', textMessage('legacy reply')),
+    ]
+    const legacy = applyAll(conversation)
+    expect(legacy.managed).toBe(false)
+    expect(contextLedgerView(legacy).managed).toBe(false)
+
+    // Invalid state records must not flip a legacy session to managed.
+    for (const bad of [
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: false, activeConfigHash: 'h' }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true }),
+      event(2, 'plugin:ctxlod/state', { schemaVersion: 2, managed: true, activeConfigHash: 'h' }),
+    ]) {
+      expect(applyContextLedgerEvent(legacy, bad)).toBe(legacy)
+    }
+
+    const marker = event(3, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h' })
+    const managed = applyAll([...conversation, marker])
+    expect(managed.managed).toBe(true)
+    expect(contextLedgerView(managed).managed).toBe(true)
+    expect(parseContextLedgerView(contextLedgerView(managed)).managed).toBe(true)
+    // A later valid marker is idempotent and preserves state identity.
+    expect(applyContextLedgerEvent(managed, event(4, 'plugin:ctxlod/state', {
+      schemaVersion: 1, managed: true, activeConfigHash: 'h2',
+    }))).toBe(managed)
   })
 
   it('prices image blocks with the installed token-meter structural reference heuristic', () => {

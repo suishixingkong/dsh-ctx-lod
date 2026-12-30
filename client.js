@@ -440,7 +440,7 @@ window.__ModuleLoader__.load({
     }
 
     function normalizeLedger(raw) {
-      if (raw === null || typeof raw !== 'object' || raw.version !== 2
+      if (raw === null || typeof raw !== 'object' || raw.version !== 3 || raw.managed !== true
         || !Array.isArray(raw.layers) || !Array.isArray(raw.meterSegments)) return null
       const totalTokens = finiteNumber(raw.totalTokens, -1)
       if (totalTokens < 0) return null
@@ -506,8 +506,9 @@ window.__ModuleLoader__.load({
         })
       }
       return {
-        version: 2,
+        version: 3,
         estimated: true,
+        managed: true,
         totalTokens,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         systemTokens: Math.max(0, finiteNumber(raw.systemTokens, 0)),

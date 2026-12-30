@@ -529,8 +529,9 @@ describe('formal fold receipt conversation projection', () => {
 
 function ledgerFixture(overrides: Record<string, unknown> = {}): any {
   return {
-    version: 2,
+    version: 3,
     estimated: true,
+    managed: true,
     totalTokens: 220_000,
     contextWindow: 1_000_000,
     systemTokens: 18_000,
@@ -936,8 +937,11 @@ describe('user-visible LOD context meter', () => {
       null,
       {},
       { ...ledgerFixture(), version: 1 },
-      { version: 2, layers: 'bad' },
-      { version: 2, totalTokens: -1, layers: [] },
+      { version: 2, managed: true, layers: [] },
+      { version: 3, managed: false, layers: [] },
+      { version: 3, managed: 'yes', layers: [] },
+      { version: 3, managed: true, layers: 'bad' },
+      { version: 3, managed: true, totalTokens: -1, layers: [] },
       {
         ...ledgerFixture(),
         meterSegments: [{ key: 'legacy', layer: 0, tokens: 10, count: 1, interimCount: 0 }],
@@ -953,6 +957,23 @@ describe('user-visible LOD context meter', () => {
     }
     expect(client.render(panel, {})).toEqual([])
     expect(client.slots.has('conversation.composer.dock')).toBe(false)
+  })
+
+  it('hides the entire LOD session panel for legacy sessions without a managed marker', () => {
+    const client = createClient()
+    const panel = client.slots.get('conversation.session.panel.section')!.component
+    const legacy = ledgerFixture({ managed: false })
+    expect(client.render(panel, panelProps(legacy))).toEqual([])
+    // A legacy session may contain foreign/raw accounting data, but it must
+    // never render ctxlod controls until the durable marker makes it managed.
+    const foreign = ledgerFixture({
+      version: 2,
+      managed: true,
+      meterSegments: [{ key: 'raw', meter: 'raw', layer: 0, tokens: 1000, count: 1, interimCount: 0 }],
+    })
+    expect(client.render(panel, panelProps(foreign))).toEqual([])
+    const managed = ledgerFixture({ managed: true })
+    expect(client.render(panel, panelProps(managed)).some(item => item?.props?.['data-ctxlod-panel'] !== undefined)).toBe(true)
   })
 
   it('receives a late configForms service through ctx.inject and falls back when it leaves', () => {

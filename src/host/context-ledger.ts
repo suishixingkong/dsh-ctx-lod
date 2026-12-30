@@ -26,9 +26,9 @@ import {
 /** Client-visible projection key registered through `sessionProjections`. */
 export const CONTEXT_LEDGER_PROJECTION_KEY = 'ctxlodLayers' as const
 /** Bump whenever the persisted projection state changes shape. */
-export const CONTEXT_LEDGER_STATE_VERSION = 2 as const
-/** Wire-view shape version; v2 separates system/tools/developer categories. */
-export const CONTEXT_LEDGER_VIEW_VERSION = 2 as const
+export const CONTEXT_LEDGER_STATE_VERSION = 3 as const
+/** Wire-view shape version; v3 carries the durable managed/legacy status. */
+export const CONTEXT_LEDGER_VIEW_VERSION = 3 as const
 
 export type ContextLedgerNodeKind = 'raw' | 'system' | 'developer' | 'card'
 export type ContextLedgerMeterKind = 'system' | 'tools' | 'developer' | 'raw' | 'lod'
@@ -51,6 +51,11 @@ export interface ContextLedgerState {
   /** Current request header's tool-schema estimate. */
   readonly toolsTokens: number
   readonly contextWindow?: number
+  /**
+   * True only after a valid durable `plugin:ctxlod/state` marker was folded in.
+   * Unmarked legacy sessions stay false and never render the LOD session panel.
+   */
+  readonly managed: boolean
 }
 
 export interface ContextLedgerCard {
@@ -91,8 +96,10 @@ export interface ContextLedgerMeterSegment {
 
 /** JSON-safe value published to every Client attached to this Session. */
 export interface ContextLedgerView {
-  readonly version: 2
+  readonly version: 3
   readonly estimated: true
+  /** Durable plugin-management status; false for legacy sessions. */
+  readonly managed: boolean
   /** Current model-visible surface estimate, including system and tools. */
   readonly totalTokens: number
   readonly contextWindow?: number
@@ -130,6 +137,7 @@ const contextLedgerStateSchema = z.object({
   nodes: z.array(contextLedgerNodeSchema),
   toolsTokens: nonNegativeInteger,
   contextWindow: z.number().int().positive().optional(),
+  managed: z.boolean(),
 }).strict()
 
 const contextLedgerCardSchema = z.object({
@@ -161,8 +169,9 @@ const contextLedgerMeterSegmentSchema = z.object({
 }).strict()
 
 const contextLedgerViewSchema = z.object({
-  version: z.literal(2),
+  version: z.literal(3),
   estimated: z.literal(true),
+  managed: z.boolean(),
   totalTokens: nonNegativeInteger,
   contextWindow: z.number().int().positive().optional(),
   systemTokens: nonNegativeInteger,
@@ -413,6 +422,15 @@ export function applyContextLedgerEvent(
 ): ContextLedgerState {
   const type = eventType(event)
 
+  if (type === 'plugin:ctxlod/state') {
+    const data = eventData(event)
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) return state
+    const record = data as { schemaVersion?: unknown; managed?: unknown; activeConfigHash?: unknown }
+    const validManaged = record.schemaVersion === 1 && record.managed === true
+      && typeof record.activeConfigHash === 'string'
+    return validManaged && !state.managed ? { ...state, managed: true } : state
+  }
+
   if (type === 'request/header') {
     const data = eventData(event)
     const header = data !== null && typeof data === 'object' && !Array.isArray(data)
@@ -599,6 +617,7 @@ export function contextLedgerView(state: ContextLedgerState): ContextLedgerView 
   return {
     version: CONTEXT_LEDGER_VIEW_VERSION,
     estimated: true,
+    managed: state.managed,
     totalTokens,
     ...(state.contextWindow === undefined ? {} : { contextWindow: state.contextWindow }),
     systemTokens,
@@ -619,7 +638,7 @@ export const contextLedgerProjectionDefinition = {
   key: CONTEXT_LEDGER_PROJECTION_KEY,
   stateVersion: CONTEXT_LEDGER_STATE_VERSION,
   stateSchema: contextLedgerStateSchema,
-  init: (): ContextLedgerState => ({ nodes: [], toolsTokens: 0 }),
+  init: (): ContextLedgerState => ({ nodes: [], toolsTokens: 0, managed: false }),
   apply: applyContextLedgerEvent,
   wire: {
     viewSchema: contextLedgerViewSchema,
