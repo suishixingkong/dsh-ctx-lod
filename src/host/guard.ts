@@ -315,7 +315,15 @@ export class SessionGuard {
   /** Attach host lifecycle listeners. Agent creation is awaited before first input. */
   attach(ctx: Context): void {
     this.listeners.push(ctx.on('session/created', (session) => {
-      if (!this.disposed) this.createdWhileActive.add(String(session.id))
+      if (this.disposed) return
+      const id = String(session.id)
+      this.createdWhileActive.add(id)
+      // The host announces session/created before agent/created, and some launch
+      // paths never await an agent/created listener. Adopt fresh sessions here so
+      // the durable managed marker is persisted before the first user prompt.
+      // Classification remains conservative: seeded or already-conversational
+      // sessions are left untouched.
+      void this.classify(session, { allowAdoptNew: true }).catch(() => {})
     }))
     this.listeners.push(ctx.on('agent/created', async ({ agent, source }) => {
       if (source === 'resume') this.createdWhileActive.delete(String(agent.session.id))
@@ -406,13 +414,33 @@ export class SessionGuard {
     // A new session gets its durable marker before any later restart can see it
     // as an unmarked old session. If the marker cannot be persisted, fail closed:
     // folding now would create hidden cards that a restart treats as legacy.
+    // The host may still be inside session/created publication when this runs,
+    // so retry briefly while that announcement settles.
+    const publishingNotReady = (error: unknown): boolean =>
+      error instanceof Error && /cannot append before session\/created completes/.test(error.message)
     try {
       const record: CtxlodStateRecord = {
         schemaVersion: 1,
         managed: true,
         activeConfigHash: this.configHash,
       }
-      await safeAppendLodRecord(session, record, this.appendRecord)
+      let lastError: unknown
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (inactive()) return 'unknown'
+        try {
+          await safeAppendLodRecord(session, record, this.appendRecord)
+          lastError = undefined
+          break
+        } catch (error: unknown) {
+          lastError = error
+          if (!publishingNotReady(error)) break
+          await new Promise<void>(resolve => {
+            setTimeout(resolve, attempt < 4 ? 5 : 25)
+          })
+        }
+      }
+      if (lastError !== undefined) throw lastError
+      if (inactive()) return 'unknown'
       this.stateRecords.set(id, record)
     } catch (error: unknown) {
       if (inactive()) return 'unknown'

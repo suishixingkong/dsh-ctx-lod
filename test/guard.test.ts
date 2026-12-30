@@ -23,6 +23,10 @@ function markerAppend(): any {
   return (session: FakeSession, type: string, data: unknown) => session.appendFake({ type, data, ignorable: true })
 }
 
+const markerData = (activeConfigHash: string) => ({
+  schemaVersion: 1 as const, managed: true as const, activeConfigHash,
+})
+
 function quietLogger(): any {
   const warnings: string[] = []
   return { warnings, warn: (message: string) => warnings.push(message) }
@@ -37,12 +41,10 @@ describe('config hash and state records', () => {
 
   it('requires ignorable:true when reading back an appended state record', async () => {
     const good = new FakeSession('record-good')
-    const seq = await safeAppendLodRecord(good as any, {
-      schemaVersion: 1, managed: true, activeConfigHash: 'h',
-    }, markerAppend())
+    const seq = await safeAppendLodRecord(good as any, markerData('h'), markerAppend())
     expect(seq).toBe(0)
     expect(good.events[0]?.ignorable).toBe(true)
-    expect(findStateRecord(good.events as any)).toEqual({ schemaVersion: 1, managed: true, activeConfigHash: 'h' })
+    expect(findStateRecord(good.events as any)).toEqual(markerData('h'))
 
     const bad = new FakeSession('record-bad')
     const badAppend: any = (session: FakeSession, type: string, data: unknown) => {
@@ -105,7 +107,7 @@ describe('new vs legacy session isolation', () => {
     expect(session.events[2]?.type).toBe('plugin:ctxlod/state')
     expect(session.events[2]?.ignorable).toBe(true)
     const marker = findStateRecord(session.events as any)
-    expect(marker).toEqual({ schemaVersion: 1, managed: true, activeConfigHash: 'cfg-new' })
+    expect(marker).toEqual(markerData('cfg-new'))
     expect(guard.isManaged(session as any)).toBe(true)
 
     const before = session.events.length
@@ -148,7 +150,7 @@ describe('new vs legacy session isolation', () => {
     const session = new FakeSession('restored-managed')
     session.appendFake({
       type: 'plugin:ctxlod/state',
-      data: { schemaVersion: 1, managed: true, activeConfigHash: 'old-cfg' },
+      data: markerData('old-cfg'),
       ignorable: true,
     })
     session.appendFake({ type: 'user/message', data: userEvent(1, 'continued conversation').data })
@@ -184,6 +186,39 @@ describe('new vs legacy session isolation', () => {
     expect(guard.classificationOf(session as any)).toBe('legacy')
     expect(session.events).toHaveLength(1)
     expect(agent.restrictions).toEqual([{ deny: ['ctx_recall'] }])
+  })
+
+  it('retries the durable marker while session/created publication is still completing', async () => {
+    const session = new FakeSession('publishing-created', [
+      event(0, 'permission/preset', { preset: 'workspace-write' }),
+    ])
+    ;(session as any).header = { version: 4, id: 'publishing-created', createdAt: 0, isSeeded: false }
+    let attempts = 0
+    const append: any = (target: FakeSession, type: string, data: unknown) => {
+      attempts += 1
+      if (attempts === 1) {
+        throw new Error('session "publishing-created" cannot append before session/created completes')
+      }
+      return target.appendFake({ type, data, ignorable: true })
+    }
+    const guard = new SessionGuard({ configHash: 'cfg-publish', appendRecord: append })
+    const listeners = new Map<string, Function>()
+    guard.attach({
+      on(name: string, listener: Function) { listeners.set(name, listener); return () => {} },
+    } as any)
+    listeners.get('session/created')!(session)
+    // Wait until the fire-and-forget classification settles without agent/created.
+    for (let i = 0; i < 40 && !guard.isManaged(session as any); i++) {
+      await new Promise<void>(resolve => setTimeout(resolve, 5))
+    }
+    expect(guard.classificationOf(session as any)).toBe('managed')
+    expect(attempts).toBe(2)
+    expect(session.events[1]).toMatchObject({
+      type: 'plugin:ctxlod/state',
+      ignorable: true,
+      data: markerData('cfg-publish'),
+    })
+    guard.dispose()
   })
 
   it('fails closed to legacy without folding when the durable state marker write fails', async () => {
@@ -228,7 +263,7 @@ describe('new vs legacy session isolation', () => {
 
   it('keeps a seeded fork managed when its inherited prefix carries the durable state record', async () => {
     const fork = new FakeSession('fork-of-managed', [
-      event(0, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'older' }, { ignorable: true }),
+      event(0, 'plugin:ctxlod/state', markerData('older'), { ignorable: true }),
       userEvent(1, 'conversation from the managed parent'),
       assistantEvent(2, 'managed reply'),
     ])
