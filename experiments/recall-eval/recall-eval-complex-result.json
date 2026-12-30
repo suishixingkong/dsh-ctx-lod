@@ -1,0 +1,66 @@
+[
+  {
+    "scenario": "multi-card-which-turn",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHiddenInContext": true,
+    "ctxRecallCalls": 1,
+    "recallArgsLog": [
+      {
+        "seq": "12"
+      }
+    ],
+    "llmTurns": 1,
+    "answeredCorrectly": true,
+    "answer": "RETRY_TIMEOUT_MS 是 **3750** 毫秒（config/retry-policy.toml）。"
+  },
+  {
+    "scenario": "noise-many-turns",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHiddenInContext": true,
+    "ctxRecallCalls": 2,
+    "recallArgsLog": [
+      {
+        "seq": "22"
+      },
+      {
+        "seq": "22",
+        "offset": 6000
+      }
+    ],
+    "llmTurns": 2,
+    "answeredCorrectly": true,
+    "answer": "日志中的报错是：\n\n```\nTypeError: Cannot read properties of undefined (reading 'ledgerRow')\n```\n\n读取属性受影响的属性名是 **`ledgerRow`**：代码尝试从某个 `undefined` 值上读取 `.ledgerRow`。日志中只给出了这一行，没有包含具体的调用堆栈行号和函数名。"
+  },
+  {
+    "scenario": "two-part-answer",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHiddenInContext": true,
+    "ctxRecallCalls": 1,
+    "recallArgsLog": [
+      {
+        "seq": "12"
+      }
+    ],
+    "llmTurns": 1,
+    "answeredCorrectly": true,
+    "answer": "文件 `data/stats.csv` 的末尾写着：**TOTAL_ROWS=1048576**（约 1,048,576 行）。"
+  },
+  {
+    "scenario": "archived-late-position",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHiddenInContext": true,
+    "ctxRecallCalls": 1,
+    "recallArgsLog": [
+      {
+        "seq": "32"
+      }
+    ],
+    "llmTurns": 1,
+    "answeredCorrectly": true,
+    "answer": "我查了 `build/pipeline.yaml` 的原文（seq=32；该文件除了大量 telemetry 采样行，末尾就是关键配置）：\n\n**并行 worker 数量上限是 24** —— 文件中的配置项为 `MAX_PARALLEL_WORKERS = 24`。"
+  }
+]

@@ -1,0 +1,258 @@
+[
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "multihop-two-cards",
+    "repeat": 0,
+    "ctxRecallCalls": 9,
+    "llmTurns": 6,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "multihop-two-cards",
+    "repeat": 1,
+    "ctxRecallCalls": 5,
+    "llmTurns": 3,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "deep-needle-paging",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "deep-needle-paging",
+    "repeat": 1,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "three-facts-one-answer",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "deepseek-v4.1-flash",
+    "scenario": "three-facts-one-answer",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "multihop-two-cards",
+    "repeat": 0,
+    "ctxRecallCalls": 6,
+    "llmTurns": 6,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "multihop-two-cards",
+    "repeat": 1,
+    "ctxRecallCalls": 8,
+    "llmTurns": 6,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 0,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 1,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "deep-needle-paging",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "deep-needle-paging",
+    "repeat": 1,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "three-facts-one-answer",
+    "repeat": 0,
+    "ctxRecallCalls": 4,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "glm-5.3-flash",
+    "scenario": "three-facts-one-answer",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "multihop-two-cards",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "multihop-two-cards",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 1,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "deep-needle-paging",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "deep-needle-paging",
+    "repeat": 1,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "three-facts-one-answer",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "minimax-m3.1-flash",
+    "scenario": "three-facts-one-answer",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "multihop-two-cards",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "multihop-two-cards",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 0,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "near-duplicate-decoys",
+    "repeat": 1,
+    "ctxRecallCalls": 1,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "deep-needle-paging",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 2,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "deep-needle-paging",
+    "repeat": 1,
+    "ctxRecallCalls": 3,
+    "llmTurns": 3,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "three-facts-one-answer",
+    "repeat": 0,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  },
+  {
+    "model": "space-bunny",
+    "scenario": "three-facts-one-answer",
+    "repeat": 1,
+    "ctxRecallCalls": 2,
+    "llmTurns": 1,
+    "answeredCorrectly": true
+  }
+]

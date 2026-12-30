@@ -1,0 +1,89 @@
+[
+  {
+    "scenario": "multihop-two-cards",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHidden": true,
+    "ctxRecallCalls": 6,
+    "recallArgs": [
+      {
+        "id": "L1-2",
+        "query": "超时"
+      },
+      {
+        "id": "L1-5",
+        "query": "超时"
+      },
+      {
+        "seq": "7"
+      },
+      {
+        "seq": "22"
+      },
+      {
+        "id": "L1-2",
+        "query": "w-7"
+      },
+      {
+        "id": "L1-5",
+        "query": "TIMEOUT"
+      }
+    ],
+    "llmTurns": 3,
+    "answeredCorrectly": true,
+    "answer": "根据 config/worker.toml 中的配置，`WORKER_ID = \"w-7\"`，对应 logs/summary.log 里的 `TIMEOUT_FOR_WORKER_W7 = 8820`，也就是说该 worker 的超时上限为 **8820**，单位未注明；日志里只给出了数值，没有写单位。"
+  },
+  {
+    "scenario": "near-duplicate-decoys",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallArgs": [
+      {
+        "seq": "7"
+      }
+    ],
+    "llmTurns": 1,
+    "answeredCorrectly": true,
+    "answer": "service-b 的超时值是 **4500 毫秒**，来自 config/service-b.toml 中的 `SERVICE_B_TIMEOUT_MS = 4500`。"
+  },
+  {
+    "scenario": "deep-needle-paging",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHidden": true,
+    "ctxRecallCalls": 2,
+    "recallArgs": [
+      {
+        "seq": "2",
+        "query": "FINAL_CRC"
+      },
+      {
+        "grep": "FINAL_CRC",
+        "seq": "2"
+      }
+    ],
+    "llmTurns": 2,
+    "answeredCorrectly": true,
+    "answer": "末尾的 FINAL_CRC 是 `0xDEADB11E`，位置在 `logs/huge-dump.log` 第 903 行。"
+  },
+  {
+    "scenario": "three-facts-one-answer",
+    "model": "deepseek-v4.1-flash",
+    "repeat": 0,
+    "factHidden": true,
+    "ctxRecallCalls": 2,
+    "recallArgs": [
+      {
+        "seq": "2"
+      },
+      {
+        "seq": "7"
+      }
+    ],
+    "llmTurns": 1,
+    "answeredCorrectly": true,
+    "answer": "BATCH_SIZE = 128，MAX_RETRIES = 7，二者相乘：128 × 7 = **896**。"
+  }
+]
