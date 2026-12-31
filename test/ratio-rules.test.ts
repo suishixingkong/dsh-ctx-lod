@@ -95,9 +95,36 @@ describe('contextWindow ratio rules', () => {
     })
     expect('lod0PrebakeRatio' in resolved).toBe(false)
 
-    const floored = resolveSolverRules({ lod0PrebakeRatio: 0.3, lod0ReplaceRatio: 0.3 }, 524_288)
-    expect(floored.lod0PrebakeTokens).toBe(Math.floor(524_288 * 0.3))
+    const floored = resolveSolverRules({ lod0PrebakeRatio: 0.2, lod0ReplaceRatio: 0.3 }, 524_288)
+    expect(floored.lod0PrebakeTokens).toBe(Math.floor(524_288 * 0.2))
     expect(Number.isInteger(floored.lod0PrebakeTokens)).toBe(true)
+  })
+
+  it('rejects equal or inverted effective thresholds (P0 must be strictly less than M0)', () => {
+    expect(() => resolveSolverRules({
+      lod0PrebakeRatio: 0.3,
+      lod0ReplaceRatio: 0.3,
+    }, 1_000_000)).toThrow(RangeError)
+    expect(() => resolveSolverRules({
+      lod0PrebakeTokens: 300_000,
+      lod0ReplaceTokens: 300_000,
+      lod0PrebakeRatio: 0,
+      lod0ReplaceRatio: 0,
+    }, 1_000_000)).toThrow(RangeError)
+    expect(() => resolveSolverRules({
+      lod1PrebakeRatio: 0.15,
+      lod1ReplaceRatio: 0.15,
+    }, 1_000_000)).toThrow(RangeError)
+    expect(() => resolveSolverRules({
+      lod2PlusPrebakeRatio: 0.075,
+      lod2PlusReplaceRatio: 0.075,
+    }, 1_000_000)).toThrow(RangeError)
+    expect(() => resolveSolverRules({
+      lod2PlusPrebakeTokens: 50_000,
+      lod2PlusReplaceTokens: 50_000,
+      lod2PlusPrebakeRatio: 0,
+      lod2PlusReplaceRatio: 0,
+    }, 1_000_000)).toThrow(RangeError)
   })
 
   it('lets each configured ratio override its corresponding absolute token value only', () => {

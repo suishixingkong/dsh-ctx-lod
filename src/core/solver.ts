@@ -165,8 +165,8 @@ export function resolveSolverRules(
   ] as const) {
     const prebake = merged[prebakeKey]
     const replace = merged[replaceKey]
-    if (prebake !== undefined && replace !== undefined && prebake > 0 && replace > 0 && prebake > replace) {
-      throw new RangeError('solver: per-layer prebake thresholds must not exceed replace thresholds')
+    if (prebake !== undefined && replace !== undefined && prebake > 0 && replace > 0 && prebake >= replace) {
+      throw new RangeError('solver: per-layer prebake thresholds must be strictly less than replace thresholds')
     }
   }
   if (
@@ -182,11 +182,11 @@ export function resolveSolverRules(
     throw new RangeError('solver: rules must define positive finite per-layer thresholds')
   }
   if (
-    resolved.lod0PrebakeTokens > resolved.lod0ReplaceTokens
-    || resolved.lod1PrebakeTokens > resolved.lod1ReplaceTokens
-    || resolved.lod2PlusPrebakeTokens > resolved.lod2PlusReplaceTokens
+    resolved.lod0PrebakeTokens >= resolved.lod0ReplaceTokens
+    || resolved.lod1PrebakeTokens >= resolved.lod1ReplaceTokens
+    || resolved.lod2PlusPrebakeTokens >= resolved.lod2PlusReplaceTokens
   ) {
-    throw new RangeError('solver: per-layer prebake thresholds must not exceed replace thresholds')
+    throw new RangeError('solver: per-layer prebake thresholds must be strictly less than replace thresholds')
   }
   return resolved
 }

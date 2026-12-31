@@ -478,7 +478,7 @@ describe('SPEC v3 per-layer independent-quota solver', () => {
       hasTurnSummary: true, turnSummaryStatus: 'ready' as const,
     }
     const decision = run(blocks, {
-      rules: { ...RULES, lod0PrebakeTokens: 700, lod0ReplaceTokens: 700 },
+      rules: { ...RULES, lod0PrebakeTokens: 700, lod0ReplaceTokens: 800 },
       availableLod1Bricks: [brick],
       measure: () => { throw new Error('a whole-turn brick must be used verbatim') },
     })
@@ -537,7 +537,7 @@ describe('SPEC v3 per-layer independent-quota solver', () => {
       hasTurnSummary: false, turnSummaryStatus: 'ready' as const,
     }
     const decision = run(blocks, {
-      rules: { ...RULES, lod0PrebakeTokens: 500, lod0ReplaceTokens: 500 },
+      rules: { ...RULES, lod0PrebakeTokens: 500, lod0ReplaceTokens: 501 },
       availableLod1Bricks: [unprofitable, profitable],
       measure: () => ({ cardTokens: 45, rawTokens: 300 }),
     })

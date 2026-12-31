@@ -372,9 +372,9 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
       lod0PrebakeTokens: 1_000,
       lod0ReplaceTokens: 2_000,
       lod1PrebakeTokens: 1_000_000,
-      lod1ReplaceTokens: 1_000_000,
+      lod1ReplaceTokens: 1_000_001,
       lod2PlusPrebakeTokens: 1_000_000,
-      lod2PlusReplaceTokens: 1_000_000,
+      lod2PlusReplaceTokens: 1_000_001,
       emergencyCeilingRatio: 0.85,
       turnSummaryThresholdTokens: 50_000,
     }

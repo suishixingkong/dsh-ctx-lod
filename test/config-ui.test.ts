@@ -161,7 +161,7 @@ describe('v1.1 visual config form validation', () => {
     ui.change('lod0ReplaceRatio', '0')
     ui.change('lod0PrebakeTokens', '250000')
     expect(ui.saveButton().props.disabled).toBe(true)
-    expect(ui.text()).toContain('lod0PrebakeTokens 不得大于 lod0ReplaceTokens')
+    expect(ui.text()).toContain('lod0PrebakeTokens 不得大于或等于 lod0ReplaceTokens')
 
     ui.change('lod0ReplaceTokens', '300000')
     expect(ui.saveButton().props.disabled).toBe(false)
@@ -223,7 +223,7 @@ describe('v1.1 visual config form validation', () => {
     ui.change('lod0PrebakeRatio', '0.4')
     ui.change('lod0ReplaceRatio', '0.3')
     expect(ui.saveButton().props.disabled).toBe(true)
-    expect(ui.text()).toContain('lod0PrebakeRatio 不得大于 lod0ReplaceRatio')
+    expect(ui.text()).toContain('lod0PrebakeRatio 不得大于或等于 lod0ReplaceRatio')
 
     ui.change('lod0ReplaceRatio', '0.5')
     expect(ui.saveButton().props.disabled).toBe(false)
@@ -240,13 +240,21 @@ describe('v1.1 visual config form validation', () => {
       lod0ReplaceRatio: 0,
     })
     expect(tokenMode.saveButton().props.disabled).toBe(true)
-    expect(tokenMode.text()).toContain('lod0PrebakeTokens 不得大于 lod0ReplaceTokens')
+    expect(tokenMode.text()).toContain('lod0PrebakeTokens 不得大于或等于 lod0ReplaceTokens')
     tokenMode.change('lod0ReplaceTokens', '300000')
     expect(tokenMode.saveButton().props.disabled).toBe(false)
 
     const disabled = createConfigUi({ ...DEFAULTS })
     disabled.change('lod0ReplaceRatio', '0')
     expect(disabled.saveButton().props.disabled).toBe(false)
+
+    // Equal P0 == M0 must also be rejected: the pair requires P0 < M0.
+    const equal = createConfigUi({ ...DEFAULTS })
+    equal.change('lod0PrebakeRatio', '0.3')
+    expect(equal.saveButton().props.disabled).toBe(true)
+    expect(equal.text()).toContain('lod0PrebakeRatio 不得大于或等于 lod0ReplaceRatio')
+    equal.change('lod0PrebakeRatio', '0.299')
+    expect(equal.saveButton().props.disabled).toBe(false)
 
     for (const invalid of ['-0.1', '1.01']) {
       const rejected = createConfigUi({ ...DEFAULTS })

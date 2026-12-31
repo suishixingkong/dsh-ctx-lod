@@ -797,9 +797,9 @@ describe('Orchestrator + factory timing state machine', () => {
       lod0PrebakeTokens: 50,
       lod0ReplaceTokens: 100,
       lod1PrebakeTokens: 1_000_000,
-      lod1ReplaceTokens: 1_000_000,
+      lod1ReplaceTokens: 1_000_001,
       lod2PlusPrebakeTokens: 1_000_000,
-      lod2PlusReplaceTokens: 1_000_000,
+      lod2PlusReplaceTokens: 1_000_001,
       emergencyCeilingRatio: 0.2,
       turnSummaryThresholdTokens: 100,
     }
@@ -871,9 +871,9 @@ describe('Orchestrator + factory timing state machine', () => {
       lod0PrebakeTokens: 150_000,
       lod0ReplaceTokens: 200_000,
       lod1PrebakeTokens: 1_000_000,
-      lod1ReplaceTokens: 1_000_000,
+      lod1ReplaceTokens: 1_000_001,
       lod2PlusPrebakeTokens: 1_000_000,
-      lod2PlusReplaceTokens: 1_000_000,
+      lod2PlusReplaceTokens: 1_000_001,
       emergencyCeilingRatio: 0.2,
       turnSummaryThresholdTokens: 100,
     }

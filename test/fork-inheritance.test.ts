@@ -781,6 +781,10 @@ describe('zero-rebake Fork sidecar inheritance', () => {
     const harness = createForkHarness()
     const orchestrator = new Orchestrator(harness.ctx, {
       configHash: 'cfg', guard, logger: harness.ctx.logger, brickSource: childSummarizer,
+      // Rule 3: after each replacement the remaining LOD0 must still reach M0.
+      // These small thresholds let all three ~70k-turn bricks fold one per
+      // replacement (210k -> 140k -> 70k -> 0).
+      solverRules: { lod0PrebakeTokens: 25_000, lod0ReplaceTokens: 50_000 },
     })
     try {
       await childSummarizer.prepare(child)

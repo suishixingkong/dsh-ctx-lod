@@ -100,9 +100,9 @@ const RULES_BRANCH_A = {
   lod0PrebakeTokens: 400,
   lod0ReplaceTokens: 700,
   lod1PrebakeTokens: 1_000_000,
-  lod1ReplaceTokens: 1_000_000,
+  lod1ReplaceTokens: 1_000_001,
   lod2PlusPrebakeTokens: 1_000_000,
-  lod2PlusReplaceTokens: 1_000_000,
+  lod2PlusReplaceTokens: 1_000_001,
   emergencyCeilingRatio: 0.85,
   turnSummaryThresholdTokens: 100,
 }

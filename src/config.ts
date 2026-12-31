@@ -41,7 +41,7 @@ const ConfigSchema = Schema.object({
     .description('可选的独立摘要 model；必须与 summaryProvider 成对配置，留空则跟随主模型'),
   enableExpTools: Schema.boolean().default(false).volatile()
     .description('注册只读实验工具 ctx_exp_turn_summary（不参与配置哈希）'),
-  lod0PrebakeTokens: tokens(150_000, 'LOD0 原始轮次后台预烤触发线（tokens，须不高于 LOD0 替换线）'),
+  lod0PrebakeTokens: tokens(150_000, 'LOD0 原始轮次后台预烤触发线（tokens，须严格小于 LOD0 替换线）'),
   lod0PrebakeRatio: windowRatios(
     DEFAULT_WINDOW_RATIOS.lod0PrebakeRatio,
     'LOD0 原始轮次后台预烤线占模型 contextWindow 的比例；默认 0.225（1M 窗口下为 225000 tokens）；设置后优先于并忽略 lod0PrebakeTokens；设为 0 可关闭比例并回退到绝对 tokens（范围 [0, 1]）',
@@ -51,7 +51,7 @@ const ConfigSchema = Schema.object({
     DEFAULT_WINDOW_RATIOS.lod0ReplaceRatio,
     'LOD0 原始轮次前台替换线占模型 contextWindow 的比例；默认 0.3（1M 窗口下为 300000 tokens）；设置后优先于并忽略 lod0ReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）',
   ),
-  lod1PrebakeTokens: tokens(75_000, 'LOD1 卡片后台预烤触发线（tokens，须不高于 LOD1 替换线）'),
+  lod1PrebakeTokens: tokens(75_000, 'LOD1 卡片后台预烤触发线（tokens，须严格小于 LOD1 替换线）'),
   lod1PrebakeRatio: windowRatios(
     DEFAULT_WINDOW_RATIOS.lod1PrebakeRatio,
     'LOD1 卡片后台预烤线占模型 contextWindow 的比例；默认 0.1125（1M 窗口下为 112500 tokens）；设置后优先于并忽略 lod1PrebakeTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）',
@@ -61,7 +61,7 @@ const ConfigSchema = Schema.object({
     DEFAULT_WINDOW_RATIOS.lod1ReplaceRatio,
     'LOD1 卡片前台替换线占模型 contextWindow 的比例；默认 0.15（1M 窗口下为 150000 tokens）；设置后优先于并忽略 lod1ReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）',
   ),
-  lod2PlusPrebakeTokens: tokens(35_000, 'LOD2+ 正式卡片后台预烤触发线（tokens，须不高于 LOD2+ 替换线）'),
+  lod2PlusPrebakeTokens: tokens(35_000, 'LOD2+ 正式卡片后台预烤触发线（tokens，须严格小于 LOD2+ 替换线）'),
   lod2PlusPrebakeRatio: windowRatios(
     DEFAULT_WINDOW_RATIOS.lod2PlusPrebakeRatio,
     'LOD2+ 正式卡片后台预烤线占模型 contextWindow 的比例；默认 0.0525（1M 窗口下为 52500 tokens）；设置后优先于并忽略 lod2PlusPrebakeTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）',

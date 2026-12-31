@@ -135,9 +135,9 @@ const RULES: Partial<SolverRules> = {
   lod0PrebakeTokens: 20,
   lod0ReplaceTokens: 50,
   lod1PrebakeTokens: 1,
-  lod1ReplaceTokens: 1,
+  lod1ReplaceTokens: 2,
   lod2PlusPrebakeTokens: 1,
-  lod2PlusReplaceTokens: 1,
+  lod2PlusReplaceTokens: 2,
   emergencyCeilingRatio: 0.85,
 }
 
@@ -962,6 +962,96 @@ describe('Orchestrator', () => {
       expect(lastCall?.[1]).toEqual(latest)
     } finally {
       coalesce.mockRestore()
+      orchestrator.dispose()
+    }
+  })
+
+  it('rule 3: stops LOD0 replacement once the remaining raw text falls below M0', async () => {
+    const { session, guard } = await managedSession('rule3-lod0-stop')
+    appendRichTurn(session, 1, 4000)
+    appendRichTurn(session, 2, 4000)
+    appendRichTurn(session, 3, 4000)
+    session.append('turn/start', { turn: 4 })
+    const harness = createHarness(10_000_000)
+    const orchestrator = makeOrchestrator(harness.ctx, guard, {
+      // Each rich turn is 2275 tokens. After one replacement 4550 >= 4000, so
+      // a second replacement happens; 2275 < 4000 then stops the loop even
+      // though a third ready L1 brick exists.
+      solverRules: { ...RULES, lod0PrebakeTokens: 2000, lod0ReplaceTokens: 4000 },
+    })
+    orchestrator.attach(harness.ctx)
+    await harness.preStep(session)
+    const afterFirst: any[] = await session.readEvents()
+    const foldsAfterFirst = afterFirst.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')
+    expect(foldsAfterFirst).toHaveLength(2)
+    // A second pre-step without new raw does nothing: remaining < M0.
+    await harness.preStep(session)
+    const afterSecond: any[] = await session.readEvents()
+    expect(afterSecond.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')).toHaveLength(2)
+    // New raw pushes the remaining above M0 again: the next replacement resumes.
+    appendRichTurn(session, 4, 4000)
+    session.append('turn/start', { turn: 5 })
+    await harness.preStep(session)
+    const afterThird: any[] = await session.readEvents()
+    const foldsAfterThird = afterThird.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')
+    expect(foldsAfterThird.length).toBeGreaterThan(2)
+    orchestrator.dispose()
+  })
+
+  it('rule 3: stops LOD1 replacement when the remaining L1 falls below M1 even with a ready L2 card', async () => {
+    const { session, guard, folds } = await managedLod1Session('rule3-lod1-stop', 4)
+    const t = folds.map(fold => fold.source.cardTokens)
+    const total = t[0]! + t[1]! + t[2]! + t[3]!
+    const prefix = t[0]! + t[1]!
+    const remaining = total - prefix
+    const spans = (start: number, end: number) => normalizeSourceSpans([
+      ...folds[start]!.source.sourceSpans,
+      ...folds[end]!.source.sourceSpans,
+    ])
+    const readyFirst: LodArtifact = {
+      id: 'rule3-ready-l2-first', level: 2, cardId: 'L2-1',
+      text: 'LOD2级归档，id：L2-1\nRULE3_READY_FIRST',
+      cardTokens: Math.max(1, Math.floor(prefix / 4)),
+      sourceSpans: spans(0, 1),
+      parentFoldSeqs: [Number(folds[0]!.seq), Number(folds[1]!.seq)],
+    }
+    const readySecond: LodArtifact = {
+      id: 'rule3-ready-l2-second', level: 2, cardId: 'L2-2',
+      text: 'LOD2级归档，id：L2-2\nRULE3_READY_SECOND',
+      cardTokens: Math.max(1, Math.floor((t[2]! + t[3]!) / 4)),
+      sourceSpans: spans(2, 3),
+      parentFoldSeqs: [Number(folds[2]!.seq), Number(folds[3]!.seq)],
+    }
+    const harness = createHarness(10_000_000)
+    const orchestrator = makeOrchestrator(harness.ctx, guard, {
+      artifactSource: { list: (sessionId: string) => sessionId === String(session.id) ? [readyFirst, readySecond] : [] },
+      solverRules: {
+        ...RULES,
+        lod0PrebakeTokens: 1_000_000,
+        lod0ReplaceTokens: 1_000_001,
+        // Rule 3: after promoting [folds0, folds1] the remaining L1 is
+        // `remaining`; M1 = remaining + 1 makes the layer stop, leaving the
+        // second ready L2 card un-promoted.
+        lod1PrebakeTokens: 1,
+        lod1ReplaceTokens: remaining + 1,
+        lod2PlusPrebakeTokens: 1_000_000,
+        lod2PlusReplaceTokens: 1_000_001,
+      },
+    })
+    orchestrator.attach(harness.ctx)
+    try {
+      await harness.preStep(session)
+      const events: any[] = await session.readEvents()
+      const l2Events = events.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod2')
+      expect(l2Events).toHaveLength(1)
+      expect(l2Events[0]!.data.source.parentFoldSeqs).toEqual([
+        Number(folds[0]!.seq), Number(folds[1]!.seq),
+      ])
+      // The second ready L2 card is still pending: L1 remaining < M1.
+      const surface = session.surface.nodes.map(Number)
+      expect(surface).toContain(Number(folds[2]!.seq))
+      expect(surface).toContain(Number(folds[3]!.seq))
+    } finally {
       orchestrator.dispose()
     }
   })

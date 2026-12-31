@@ -31,17 +31,17 @@ window.__ModuleLoader__.load({
           { key: 'mode', label: '运行模式', kind: 'select', options: ['default'], hint: '当前仅支持 default', fallback: 'default' },
           { key: 'summaryProvider', label: '摘要 Provider', kind: 'text', hint: '独立摘要路由；须与摘要 Model 成对填写或成对留空' },
           { key: 'summaryModel', label: '摘要 Model', kind: 'text', hint: '独立摘要路由；须与摘要 Provider 成对填写或成对留空' },
-          { key: 'lod0PrebakeTokens', label: 'LOD0 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod0PrebakeRatio 为 0 时生效；默认回退值 150000，须不高于 LOD0 替换线' },
+          { key: 'lod0PrebakeTokens', label: 'LOD0 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod0PrebakeRatio 为 0 时生效；默认回退值 150000，须严格小于 LOD0 替换线' },
           { key: 'lod0PrebakeRatio', label: 'LOD0 预烤线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.225（1M 窗口下 225000 tokens）；按 contextWindow × 比例计算并忽略 lod0PrebakeTokens；设为 0 可关闭比例并回退到绝对 tokens（范围 [0, 1]）' },
-          { key: 'lod0ReplaceTokens', label: 'LOD0 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod0ReplaceRatio 为 0 时生效；默认回退值 200000，须不低于 LOD0 预烤线' },
+          { key: 'lod0ReplaceTokens', label: 'LOD0 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod0ReplaceRatio 为 0 时生效；默认回退值 200000，须严格大于 LOD0 预烤线' },
           { key: 'lod0ReplaceRatio', label: 'LOD0 替换线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.3（1M 窗口下 300000 tokens）；按 contextWindow × 比例计算并忽略 lod0ReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
-          { key: 'lod1PrebakeTokens', label: 'LOD1 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod1PrebakeRatio 为 0 时生效；默认回退值 75000，须不高于 LOD1 替换线' },
+          { key: 'lod1PrebakeTokens', label: 'LOD1 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod1PrebakeRatio 为 0 时生效；默认回退值 75000，须严格小于 LOD1 替换线' },
           { key: 'lod1PrebakeRatio', label: 'LOD1 预烤线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.1125（1M 窗口下 112500 tokens）；按 contextWindow × 比例计算并忽略 lod1PrebakeTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
-          { key: 'lod1ReplaceTokens', label: 'LOD1 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod1ReplaceRatio 为 0 时生效；默认回退值 100000，须不低于 LOD1 预烤线' },
+          { key: 'lod1ReplaceTokens', label: 'LOD1 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod1ReplaceRatio 为 0 时生效；默认回退值 100000，须严格大于 LOD1 预烤线' },
           { key: 'lod1ReplaceRatio', label: 'LOD1 替换线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.15（1M 窗口下 150000 tokens）；按 contextWindow × 比例计算并忽略 lod1ReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
-          { key: 'lod2PlusPrebakeTokens', label: 'LOD2+ 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod2PlusPrebakeRatio 为 0 时生效；默认回退值 35000，须不高于 LOD2+ 替换线' },
+          { key: 'lod2PlusPrebakeTokens', label: 'LOD2+ 预烤触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod2PlusPrebakeRatio 为 0 时生效；默认回退值 35000，须严格小于 LOD2+ 替换线' },
           { key: 'lod2PlusPrebakeRatio', label: 'LOD2+ 预烤线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.0525（1M 窗口下 52500 tokens）；按 contextWindow × 比例计算并忽略 lod2PlusPrebakeTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
-          { key: 'lod2PlusReplaceTokens', label: 'LOD2+ 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod2PlusReplaceRatio 为 0 时生效；默认回退值 50000，须不低于 LOD2+ 预烤线' },
+          { key: 'lod2PlusReplaceTokens', label: 'LOD2+ 替换触发线（tokens）', kind: 'number', min: 0, hint: '仅在 lod2PlusReplaceRatio 为 0 时生效；默认回退值 50000，须严格大于 LOD2+ 预烤线' },
           { key: 'lod2PlusReplaceRatio', label: 'LOD2+ 替换线比例（占窗口）', kind: 'number', min: 0, max: 1, step: 'any', allowZero: true, hint: '默认 0.075（1M 窗口下 75000 tokens）；按 contextWindow × 比例计算并忽略 lod2PlusReplaceTokens；设为 0 可回退到绝对 tokens（范围 [0, 1]）' },
         ],
       },
@@ -229,7 +229,7 @@ window.__ModuleLoader__.load({
         const preRatioActive = preRatio > 0
         const replaceRatioActive = replaceRatio > 0
         if (preRatioActive && replaceRatioActive) {
-          if (preRatio > replaceRatio) return pair.preRatio + ' 不得大于 ' + pair.replaceRatio
+          if (preRatio >= replaceRatio) return pair.preRatio + ' 不得大于或等于 ' + pair.replaceRatio
           continue
         }
         // A mix of ratio and absolute thresholds is resolved per model window
@@ -239,8 +239,8 @@ window.__ModuleLoader__.load({
         // against that default rather than skipping the pair check entirely.
         const pre = typeof values[pair.pre] === 'number' ? values[pair.pre] : pair.preDefault
         const replace = typeof values[pair.replace] === 'number' ? values[pair.replace] : pair.replaceDefault
-        if (pre > replace) {
-          return pair.pre + ' 不得大于 ' + pair.replace
+        if (pre >= replace) {
+          return pair.pre + ' 不得大于或等于 ' + pair.replace
         }
       }
       return null

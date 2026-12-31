@@ -114,11 +114,11 @@ function artifactFor(
 function tinyRules(overrides: Partial<SolverRules>): Partial<SolverRules> {
   return {
     lod0PrebakeTokens: 1,
-    lod0ReplaceTokens: 1,
+    lod0ReplaceTokens: 2,
     lod1PrebakeTokens: 1_000_000,
-    lod1ReplaceTokens: 1_000_000,
+    lod1ReplaceTokens: 1_000_001,
     lod2PlusPrebakeTokens: 1_000_000,
-    lod2PlusReplaceTokens: 1_000_000,
+    lod2PlusReplaceTokens: 1_000_001,
     emergencyCeilingRatio: 0.85,
     turnSummaryThresholdTokens: 1_000_000,
     ...overrides,
@@ -232,7 +232,7 @@ async function buildFormalCascade(id: string): Promise<FormalCascadeSetup> {
   const readyL2 = artifactFor('ready-l2-old-prefix', 2, 'L2-1', [folds[0]!, folds[1]!], Math.max(1, Math.floor(prefix / 4)))
   const rules = tinyRules({
     lod0PrebakeTokens: 1,
-    lod0ReplaceTokens: 1,
+    lod0ReplaceTokens: 2,
     lod1PrebakeTokens: prefix,
     lod1ReplaceTokens: oldTotal + 1,
   })
@@ -295,13 +295,13 @@ async function buildSegmentCase(id: string, mode: 'replace' | 'below-prebake'): 
   const rules = mode === 'replace'
     ? tinyRules({
         lod0PrebakeTokens: 1,
-        lod0ReplaceTokens: 1,
+        lod0ReplaceTokens: 2,
         lod1PrebakeTokens: prefix,
         lod1ReplaceTokens: formal + 1,
       })
     : tinyRules({
         lod0PrebakeTokens: 1,
-        lod0ReplaceTokens: 1,
+        lod0ReplaceTokens: 2,
         lod1PrebakeTokens: formal + Math.max(1, Math.floor(segmentTokens / 2)),
         lod1ReplaceTokens: formal + segmentTokens + 1,
       })
@@ -458,7 +458,7 @@ describe('bottom-up recursive level settlement', () => {
     ])
     const rules = tinyRules({
       lod0PrebakeTokens: 1,
-      lod0ReplaceTokens: 1,
+      lod0ReplaceTokens: 2,
       lod1PrebakeTokens: oldFold.source.cardTokens + 1,
       lod1ReplaceTokens: 1_000_000,
     })
@@ -549,11 +549,15 @@ describe('bottom-up recursive level settlement', () => {
     const readyL3 = artifactFor('chain-ready-l3', 3, 'L3-1', [oldL2[0] as any, oldL2[1] as any], 1)
     const rules = tinyRules({
       lod0PrebakeTokens: 1,
-      lod0ReplaceTokens: 1,
+      lod0ReplaceTokens: 2,
       lod1PrebakeTokens: p1,
-      lod1ReplaceTokens: oldL1Total + 1,
-      lod2PlusPrebakeTokens: 18,
-      lod2PlusReplaceTokens: 23,
+      // Rule 3: after promoting [folds3, folds4] the remaining L1 (folds5 +
+      // the new L1 card) must still reach M1.
+      lod1ReplaceTokens: p1 + 1,
+      // Rule 3 at L2: after promoting [oldL2[0], oldL2[1]] the remaining L2
+      // (oldL2[2] + the new L2 card) still reaches M2.
+      lod2PlusPrebakeTokens: 5,
+      lod2PlusReplaceTokens: 6,
     })
     addRichClosedTurn(session, 7)
     const { ctx, bus, warnings } = orchestrationContext({}, 1_000_000)
@@ -588,7 +592,11 @@ describe('bottom-up recursive level settlement', () => {
         && !folds.some(fold => Number(fold.seq) === Number(event.seq))) as any
       expect(newL1).toBeDefined()
       expect(surface).toContain(Number(newL1.seq))
-      expect(emitted).toEqual([])
+      // Rule 3: after the L2 -> L3 promotion the remaining L2 (6) still reaches
+      // M2 (6), so the layer keeps running; with no ready artifact left it
+      // requests one L2 pre-bake for the remaining island (Rule 1: P2 = 5).
+      expect(emitted).toHaveLength(1)
+      expect(emitted[0]).toMatchObject({ targetLevel: 3 })
       expect(warnings.filter(line => line.includes('ctxlod:stall-detected'))).toEqual([])
     } finally {
       orchestrator.dispose()
@@ -606,9 +614,11 @@ describe('bottom-up recursive level settlement', () => {
     const readyL2 = artifactFor('idle-ready-l2', 2, 'L2-1', [folds[0]!, folds[1]!], Math.max(1, Math.floor(prefix / 4)))
     const rules = tinyRules({
       lod0PrebakeTokens: 1_000_000,
-      lod0ReplaceTokens: 1_000_000,
-      lod1PrebakeTokens: prefix,
-      lod1ReplaceTokens: total,
+      lod0ReplaceTokens: 1_000_001,
+      // Rule 3: after promoting [folds0, folds1] the remaining L1 (folds2)
+      // must still reach M1; P1 < M1 keeps the pair valid.
+      lod1PrebakeTokens: 20,
+      lod1ReplaceTokens: folds[2]!.source.cardTokens,
     })
     const { ctx, bus } = orchestrationContext({}, 1_000_000)
     const orchestrator = attachOrchestrator(ctx, guard, rules, {

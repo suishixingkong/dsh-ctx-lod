@@ -677,7 +677,7 @@ describe('Tetris system-message gravity compaction', () => {
   it('scenario 5: skips tiny non-system islands for a later big one and falls back only past the replace line', () => {
     const rules: Partial<SolverRules> = {
       lod1PrebakeTokens: 75_000, lod1ReplaceTokens: 100_000,
-      lod2PlusPrebakeTokens: 1_000_000, lod2PlusReplaceTokens: 1_000_000,
+      lod2PlusPrebakeTokens: 1_000_000, lod2PlusReplaceTokens: 1_000_001,
     }
     const l1 = (startIndex: number, tokens: number, foldSeq: number): SolverBlock => ({
       id: 'L1:' + String(foldSeq), startIndex, endIndex: startIndex, kind: 'artifact', level: 1,

@@ -233,15 +233,15 @@ function normalizedConfig(config: Config): NormalizedConfig {
     const prebakeRatio = ratios[pair.prebakeRatio]
     const replaceRatio = ratios[pair.replaceRatio]
     if (prebakeRatio !== undefined && replaceRatio !== undefined) {
-      if (prebakeRatio > replaceRatio) {
+      if (prebakeRatio >= replaceRatio) {
         throw new RangeError(
-          'dsh-ctx-lod: ' + pair.prebakeRatio + ' must not exceed ' + pair.replaceRatio,
+          'dsh-ctx-lod: ' + pair.prebakeRatio + ' must be strictly less than ' + pair.replaceRatio,
         )
       }
     } else if (prebakeRatio === undefined && replaceRatio === undefined) {
-      if (rules[pair.prebakeToken] > rules[pair.replaceToken]) {
+      if (rules[pair.prebakeToken] >= rules[pair.replaceToken]) {
         throw new RangeError(
-          'dsh-ctx-lod: ' + pair.prebakeToken + ' must not exceed ' + pair.replaceToken,
+          'dsh-ctx-lod: ' + pair.prebakeToken + ' must be strictly less than ' + pair.replaceToken,
         )
       }
     }

@@ -182,6 +182,10 @@ describe('Cordis host entry', () => {
       { lod0PrebakeRatio: 0, lod0ReplaceRatio: 0, lod0PrebakeTokens: 200_001, lod0ReplaceTokens: 200_000 },
       { lod1PrebakeRatio: 0, lod1ReplaceRatio: 0, lod1PrebakeTokens: 100_001, lod1ReplaceTokens: 100_000 },
       { lod2PlusPrebakeRatio: 0, lod2PlusReplaceRatio: 0, lod2PlusPrebakeTokens: 50_001, lod2PlusReplaceTokens: 50_000 },
+      // P0 must be strictly less than M0: equality is also rejected.
+      { lod0PrebakeRatio: 0, lod0ReplaceRatio: 0, lod0PrebakeTokens: 200_000, lod0ReplaceTokens: 200_000 },
+      { lod1PrebakeRatio: 0, lod1ReplaceRatio: 0, lod1PrebakeTokens: 100_000, lod1ReplaceTokens: 100_000 },
+      { lod2PlusPrebakeRatio: 0, lod2PlusReplaceRatio: 0, lod2PlusPrebakeTokens: 50_000, lod2PlusReplaceTokens: 50_000 },
       { emergencyCeilingRatio: 1.2 },
       { lodMeterHeightPx: 7 },
       { lodMeterHeightPx: 49 },
@@ -224,6 +228,10 @@ describe('Cordis host entry', () => {
       { turnSummaryThresholdRatio: 1.1 },
       { lod0PrebakeRatio: 0.4, lod0ReplaceRatio: 0.3 },
       { lod1PrebakeRatio: 0.2, lod1ReplaceRatio: 0.1 },
+      // Equal ratios (P0 == M0) are rejected too: P0 must be strictly less.
+      { lod0PrebakeRatio: 0.3, lod0ReplaceRatio: 0.3 },
+      { lod1PrebakeRatio: 0.15, lod1ReplaceRatio: 0.15 },
+      { lod2PlusPrebakeRatio: 0.075, lod2PlusReplaceRatio: 0.075 },
     ]) {
       const rejected = createPluginContext()
       expect(() => apply(rejected.ctx, config as never)).toThrow(RangeError)
