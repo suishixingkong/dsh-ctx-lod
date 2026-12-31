@@ -914,7 +914,18 @@ export class Orchestrator {
     if (signal.aborted) return
     const contextWindow = await this.resolveContextWindow(session, selection, signal)
     if (contextWindow === undefined || signal.aborted) return
-    const rules = resolveSolverRules(this.solverRules, contextWindow)
+    const rules = (() => {
+      try {
+        return resolveSolverRules(this.solverRules, contextWindow)
+      } catch (error: unknown) {
+        // Invalid effective ordering (mixture of ratio and token thresholds)
+        // must fail closed without writing a session state/config marker.
+        if (error instanceof RangeError) throw error
+        this.logger.warn('dsh-ctx-lod: pre-step rules resolution failed: ' + errorMessage(error))
+        return undefined
+      }
+    })()
+    if (rules === undefined) return
     state.rules = rules
 
     // Fork sidecars must be prepared before the first recursive snapshot.
@@ -1207,7 +1218,10 @@ export class Orchestrator {
     let committed = false
     if (decision.actions.length > 0) {
       try {
-        await this.commitSettlementActions(snapshot, decision.actions, s)
+        // Rule 3: one replacement per step. After each commit the remaining
+        // uncompressed material of this layer is re-measured against M; only
+        // when it still reaches M may the next ready replacement happen.
+        await this.commitSettlementActions(snapshot, decision.actions.slice(0, 1), s)
         committed = true
       } catch (error: unknown) {
         if (!s.signal.aborted) {
@@ -1227,6 +1241,9 @@ export class Orchestrator {
         s.halted = true
         return snapshot
       }
+      // Re-decide this same layer on the fresh surface. If the remaining
+      // layer tokens fell below M the next solve yields no action.
+      return this.settleFromLevel(s, level, snapshot)
     }
     if (snapshot.maxLevel <= level) return snapshot
     return this.settleFromLevel(s, level + 1, snapshot)

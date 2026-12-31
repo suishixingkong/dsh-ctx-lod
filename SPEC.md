@@ -23,7 +23,7 @@
 | **LOD3、4…（任意 `k ≥ 2`）** | **每层独立 35,000** | **每层独立 50,000** | 15,000 | 完全同构递归，零跨层抢占；聊满 420 万峰值 ≤35 万，聊满 1 亿峰值 ≤45 万 |
 
 * **全局唯一应急底线**：保留 `emergencyCeilingRatio = 0.85`（即 `85% × contextWindow`）作为防爆物理窗口的最后安全熔断（仅在极端突增撞及物理上限且摘要未返回时启用纯机械应急减压）。
-* **默认窗口比例策略（ratio 优先）**：上述六个层级阈值与单轮自总结阈值均有 `*Ratio`（`lod0PrebakeRatio`、`lod0ReplaceRatio`、`lod1PrebakeRatio`、`lod1ReplaceRatio`、`lod2PlusPrebakeRatio`、`lod2PlusReplaceRatio`、`turnSummaryThresholdRatio`），**插件默认配置采用面向 1M 窗口的均衡比例**：`0.225 / 0.3`、`0.1125 / 0.15`、`0.0525 / 0.075`，自总结 `0.12`（对应 1M 窗口下 225k/300k、112.5k/150k、52.5k/75k、120k tokens）；不配置任何字段时在任意模型窗口按比例自动缩放。对应 Ratio 为 `(0, 1]` 时，运行时按当前路由模型的 `floor(contextWindow × ratio)` 解析有效 token 阈值，并**忽略同一阈值的 `*Tokens` 绝对值**；把某 Ratio 显式设为 `0` 则关闭该比例并回退到绝对 `*Tokens`（或 token 回退默认值）。同一层级有效 `prebake <= replace`（混合 ratio/token 时在窗口解析后校验）；配置哈希只记录被实际选用的规则，不记录已被比例覆盖的 token 值。下文表中的 150k/200k 等固定数值为显式关闭比例后的 token 回退默认，而不再是无配置时的实际默认行为。
+* **默认窗口比例策略（ratio 优先）**：上述六个层级阈值与单轮自总结阈值均有 `*Ratio`（`lod0PrebakeRatio`、`lod0ReplaceRatio`、`lod1PrebakeRatio`、`lod1ReplaceRatio`、`lod2PlusPrebakeRatio`、`lod2PlusReplaceRatio`、`turnSummaryThresholdRatio`），**插件默认配置采用面向 1M 窗口的均衡比例**：`0.225 / 0.3`、`0.1125 / 0.15`、`0.0525 / 0.075`，自总结 `0.12`（对应 1M 窗口下 225k/300k、112.5k/150k、52.5k/75k、120k tokens）；不配置任何字段时在任意模型窗口按比例自动缩放。对应 Ratio 为 `(0, 1]` 时，运行时按当前路由模型的 `floor(contextWindow × ratio)` 解析有效 token 阈值，并**忽略同一阈值的 `*Tokens` 绝对值**；把某 Ratio 显式设为 `0` 则关闭该比例并回退到绝对 `*Tokens`（或 token 回退默认值）。同一层级有效 `prebake < replace`（严格小于；`prebake >= replace` 报配置错误并拒绝写入；混合 ratio/token 时在窗口解析后校验）；配置哈希只记录被实际选用的规则，不记录已被比例覆盖的 token 值。下文表中的 150k/200k 等固定数值为显式关闭比例后的 token 回退默认，而不再是无配置时的实际默认行为。
 * **LOD0 原文门槛只量可折原文**：`layerTokens[0]` 只累计 level-0 的 raw-turn（含合成逻辑轮次），排除不可折叠的 `opaque`（系统消息/工具上下文等）。`opaque` 仍计入 `totalTokens` 与应急红线，因此系统提示变长不会提前触发 L0→L1 替换。
 * **Surface 队形与透明膜不变量**：正式归档卡仍按层保持从左到右的折叠顺序、零跨层抢占；但可沉降的 `system/message` 与空 `retry` 控制消息可以作为透明膜夹在同层正式卡之间参与合批。它们不计入任何层配额、不成为 `parentFoldSeqs`，真正替换时按下方“俄罗斯方块重力沉降”处理，绝不被当作对话内容交进摘要。
 * **同级最左截断规则（零歧义、零复印机失真）**：
@@ -178,7 +178,7 @@
 
 `tailTurns` / `tailMaxTokens` 已废弃并移出配置；最近闭合轮不再额外 Pin，5 万热尾完全由 `M0 - P0` 与前缀截断自然产生。开放轮、`[From-Agent]` 轮与 `zoomHeat >= 2` 的保护仍保留。Fork 首轮的永久保护仅限 `delegationDepth > 0` 的真正委托子代理；普通桌面人类 Fork（`isSeeded: true` 且 `delegationDepth === 0`）的首个自有轮正常参与折页。
 
-插件中文展示元数据由 `package.json` 的 `exports`/`files` 暴露的 `locale/zh.json` 与 `locale/en.json` 提供；`src/config.ts` 导出覆盖全部 13 个公开配置项的原生 Schemastery `Config`，`client.js` 在受支持的 `plugins.bundle.config` 槽位注册分组可视化表单（核心配额与模型组、高级与实验开关组），保存前执行与宿主入口一致的 `prebake <= replace`、成对摘要路由及数值范围校验。配置保存不改变插件包标识、既有字段兼容性与 `computeConfigHash` 语义。
+插件中文展示元数据由 `package.json` 的 `exports`/`files` 暴露的 `locale/zh.json` 与 `locale/en.json` 提供；`src/config.ts` 导出覆盖全部 13 个公开配置项的原生 Schemastery `Config`，`client.js` 在受支持的 `plugins.bundle.config` 槽位注册分组可视化表单（核心配额与模型组、高级与实验开关组），保存前执行与宿主入口一致的 `prebake < replace`（严格小于）、成对摘要路由及数值范围校验。配置保存不改变插件包标识、既有字段兼容性与 `computeConfigHash` 语义。
 
 `src/host/context-ledger.ts` 另提供 rc4 的 `ctxlodLayers` 只读会话投影；Host 在可选 `sessionProjections` 服务出现时等待注册，并把返回句柄的释放绑定到该注入子作用域，服务单独重载时不会遗留旧注册；旧宿主无该服务时不影响既有能力。`client.js` 仅在 `conversation.session.panel.section` 注册的右侧 `LOD 上下文` 分区消费这一投影；不复用或替换第三方 `dsh-context`，也不在底部追加状态胶囊。投影缺失、非法或零数据时安全隐藏。
 
@@ -193,7 +193,8 @@
 
 ## 6. 当前架构状态摘要
 
-* **分层折叠与配额**：LOD0（按闭合轮）、LOD1（正式卡前缀）与各层 LOD2+ 使用独立配额；`prebake <= replace` 由配置入口与 solver 双重校验。正式层以同级最左连续前缀为候选，保留已付成本 artifact 的容差晋升，并避免已有 active 预烤被重复派单；interim 段砖仅计入 LOD1 替换压力，不充当高阶父卡。
+* **分层折叠与配额**：LOD0（按闭合轮）、LOD1（正式卡前缀）与各层 LOD2+ 使用独立配额；`prebake < replace`（严格小于）由配置入口与 solver 双重校验。正式层以同级最左连续前缀为候选，保留已付成本 artifact 的容差晋升，并避免已有 active 预烤被重复派单；interim 段砖仅计入 LOD1 替换压力，不充当高阶父卡。
+* **三条替换规则**：1）LOD0 中**没有对应归档卡**的未压缩原文达到 P0 时生成归档卡；2）LOD0 未压缩原文达到 M0 时执行归档卡替换；3）每次替换后重新计算该层剩余未压缩原文，若剩余未达到该层 M 线则停止继续替换——即使仍存在未替换的 ready 归档卡；该规则同样适用于 LOD1、LOD2 等所有层级（每次提交后重新捕获快照并按新表面求解；剩余仍 ≥ M 时才允许下一次替换）。
 * **单轮与超级轮**：`TurnSummarizer` 为每个受管轮次落盘确定性 LOD1 机械砖；真实人类提问识别与 Orchestrator 的校准计价器贯穿 `P0` 路由。超级轮在事件链内只同步落盘并排队，尾段等待/摘要作为可取消、可重试、可在 `listTasks()` 观察的后台任务运行；关闭完成后合并为唯一正式 `L1-N` 砖与摘要侧车。
 * **原子性与投影安全**：LOD1/高阶替换使用宿主快照校验与原子批提交；重力系统合并保留组外 `retired` 退场语义，并拒绝以旧 section 覆盖日志中更晚的投影状态，模型可见内容与宿主 section 投影抑制解耦。热前缀 L2 烘焙按最新完整日志快照重放（含左侧更晚替换与最新 request/header）、再按当前表面最右目标父卡截断，缓存等待使用表面顺序而非日志 seq 大小；每次折叠提交后都会唤醒缓存等待者以清理已失效父卡任务。
 * **来源与持久化**：LOD1、高阶 artifact、摘要和段砖均为可重放侧车；来源跨度、冻结表面卡 token 与覆盖上界分别校验，半轮切片不会误用整轮砖。路径规范保留 UNC、磁盘根与 `/` 根，侧车恢复透传会话 cwd，Windows 路径大小写不敏感去重。
