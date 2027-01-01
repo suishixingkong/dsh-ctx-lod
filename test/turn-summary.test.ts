@@ -30,6 +30,7 @@ import {
 } from '../src/types.js'
 import {
   appendAssistantMessage,
+  appendToolResult,
   appendUserMessage,
   createRealSession,
   reasoningBlock,
@@ -68,12 +69,27 @@ function appendTurn(
     readonly user?: string
     readonly assistant?: readonly any[]
     readonly final?: string | undefined
+    /** Wire-heavy/card-light mass: a large tool result inside the turn. */
+    readonly toolResultText?: string
   } = {},
 ): TurnParts {
   const start = session.append('turn/start', { turn } as any)
   const user = appendUserMessage(session, options.user ?? 'task ' + String(turn))
   appendHeader(session)
-  appendAssistantMessage(session, options.assistant ?? [reasoningBlock('thinking'), textBlock('working')])
+  const assistantBlocks = [...(options.assistant ?? [reasoningBlock('thinking'), textBlock('working')])]
+  const callId = 'call-turn-' + String(turn)
+  if (options.toolResultText !== undefined) {
+    assistantBlocks.push({
+      type: 'tool-call',
+      id: callId,
+      name: 'pwsh',
+      arguments: JSON.stringify({ description: 'run', command: 'run.exe' }),
+    } as any)
+  }
+  appendAssistantMessage(session, assistantBlocks)
+  if (options.toolResultText !== undefined) {
+    appendToolResult(session, callId, options.toolResultText)
+  }
   const final = options.final === undefined ? 'done' : options.final
   const lastAssistant = final === undefined
     ? user
@@ -577,8 +593,8 @@ describe('self-summary Markdown boundary safety', () => {
     }
   })
 
-  it('uses the injected route calibration when deciding whether step/end crosses P0', async () => {
-    const make = async (id: string, calibrated: boolean) => {
+  it('prices the P0 trigger from surface text without route calibration', async () => {
+    const make = async (id: string) => {
       const { session, guard } = await managed(id)
       session.append('turn/start', { turn: 1 } as any)
       const user = appendUserMessage(session, 'QUESTION_FOR_CALIBRATION')
@@ -589,10 +605,7 @@ describe('self-summary Markdown boundary safety', () => {
       const fake = createFakeLlm({ efforts: [], plan: successPlan('## 复盘\nCALIBRATED_RECAP') })
       const summarizer = new TurnSummarizer({ llm: fake as any }, {
         guard, configHash: 'cfg', logger: { warn() {} }, maxRetries: 0,
-        lod0PrebakeTokens: base + 1, minSegmentRawTokens: 0,
-        ...(calibrated ? {
-          getCalibrator: () => ({ priceText: (text: string) => Math.ceil(estimateTokens(text) * 1.5) }),
-        } : {}),
+        lod0PrebakeTokens: base, minSegmentRawTokens: 0,
       })
       try {
         await summarizer.handleStepEnd(session, events[Number(end.seq)] as any)
@@ -601,8 +614,10 @@ describe('self-summary Markdown boundary safety', () => {
         summarizer.dispose()
       }
     }
-    expect(await make('segment-uncalibrated-threshold', false)).toBe(0)
-    expect(await make('segment-calibrated-threshold', true)).toBe(1)
+    // Surface pricing no longer consults any calibrator: the uncalibrated P0
+    // line triggers at exactly the surface estimate, and no injected
+    // calibrator can move it.
+    expect(await make('segment-surface-threshold')).toBe(1)
   })
 
   it('stops TurnSummarizer retries on a non-retryable hot-prefix AUTH failure', async () => {
@@ -822,6 +837,9 @@ describe('Orchestrator + factory timing state machine', () => {
     orchestrator.attach(harness.ctx)
     const span = appendTurn(session, 1, {
       assistant: [reasoningBlock('R'.repeat(4000)), textBlock('WORKING')],
+      // Wire pricing drops the reasoning block, so a large tool result carries
+      // the LOD0 mass across M0 (the card excerpting keeps the fold profitable).
+      toolResultText: 'OUTPUT ' + 'X'.repeat(1000),
       final: 'done',
     })
     const beforeSurface = [...session.surface.nodes]
@@ -893,9 +911,12 @@ describe('Orchestrator + factory timing state machine', () => {
       solverRules: rules,
     })
     orchestrator.attach(harness.ctx)
-    // Around 25k calibrated-like tokens: above the 2k emergency ceiling (20% of 10k).
+    // Around 13k wire tokens: above the 2k emergency ceiling (20% of 10k).
+    // Wire pricing drops the reasoning block, so a large tool result (excerpted
+    // in the mechanical card, keeping it profitable) carries the mass.
     const span = appendTurn(session, 1, {
-      assistant: [reasoningBlock('R'.repeat(90_000)), textBlock('WORKING')],
+      assistant: [reasoningBlock('R'.repeat(90_000))],
+      toolResultText: 'OUTPUT ' + 'X'.repeat(30_000),
       final: 'done',
     })
     await summarizer.handleTurnEnd(session, span.endEvent)

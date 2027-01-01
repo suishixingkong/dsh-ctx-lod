@@ -329,7 +329,6 @@ export function apply(ctx: Context, rawConfig: Config = {}): void {
     configHash,
     logger: ctx.logger,
     getProjections: () => ctx.sessions.messageProjections,
-    getCalibrator: session => orchestrator?.calibratorOf(session),
     thresholdTokens: resolvedConfig.rules.turnSummaryThresholdTokens,
     lod0PrebakeTokens: resolvedConfig.rules.lod0PrebakeTokens,
     getRules: session => orchestrator?.effectiveRulesFor(session),

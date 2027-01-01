@@ -128,6 +128,67 @@ function contentRawText(blocks: readonly unknown[]): string {
   return blocks.map(blockRawText).join('\n')
 }
 
+/**
+ * Wire-serialized text contribution: what the route adapter actually sends for
+ * one message's content. Mirrors `dsh-llm-deepseek/src/serialize.ts`:
+ * - user/tool-result content drops reasoning and tool-call blocks entirely;
+ * - assistant content keeps text and tool-call (the tool_use input), but its
+ *   reasoning becomes a `thinking` field that thinking-model routes exclude
+ *   from the context window and input billing, so it is not priced here;
+ * - system/developer serialize as plain text.
+ */
+function wireContentText(blocks: readonly unknown[], role: 'assistant' | 'other'): string {
+  const priced: unknown[] = []
+  for (const block of blocks) {
+    if (!isRecord(block)) continue
+    const type = block.type
+    if (type === 'reasoning') continue
+    if (role === 'other' && type === 'tool-call') continue
+    priced.push(block)
+  }
+  return contentRawText(priced)
+}
+
+/**
+ * Wire-serialized text contribution of one surface event. Use this for
+ * archive-trigger metering and the LOD panel: it prices only what the model
+ * actually processes, unlike {@link rawEventText} which prices the full log
+ * text including history reasoning.
+ */
+export function wireEventText(event: SessionEvent): string {
+  const data = event.data as unknown
+  const type = (event as unknown as { type: string }).type
+  if (type === 'tool/call') {
+    const call = isRecord(data) ? data : {}
+    return String(call.name ?? '') + '\n' + String(call.arguments ?? '')
+  }
+  if (type === 'tool/ptc-dispatch-start') {
+    const call = isRecord(data) ? data : {}
+    const args = typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments ?? '')
+    return String(call.name ?? 'tool') + '\n' + args
+  }
+  if (type === 'tool/ptc-dispatch') {
+    if (isRecord(data) && Array.isArray(data.content)) return wireContentText(data.content, 'other')
+    return ''
+  }
+  if (type === 'user/message') {
+    return isRecord(data) && Array.isArray(data.content) ? wireContentText(data.content, 'other') : ''
+  }
+  if (type === 'assistant/message') {
+    if (isRecord(data) && isRecord(data.message) && Array.isArray(data.message.content)) {
+      return wireContentText(data.message.content, 'assistant')
+    }
+    return ''
+  }
+  if (type === 'system/message' || type === 'developer/message' || type === 'tool/result') {
+    if (isRecord(data) && isRecord(data.message) && Array.isArray(data.message.content)) {
+      return wireContentText(data.message.content, 'other')
+    }
+    return ''
+  }
+  return ''
+}
+
 /** Full raw text contribution of one event, including reasoning and tool args/output. */
 export function rawEventText(event: SessionEvent): string {
   const data = event.data as unknown

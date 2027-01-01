@@ -39,6 +39,19 @@ function messageTokens(text: string): number {
   return Math.ceil(text.length / 4) + 4 + 4
 }
 
+/** Shared rawEventText character-class meter (the archive trigger pricing). */
+function surfaceTokens(text: string): number {
+  let weighted = 0
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0
+    if ((cp >= 0x3400 && cp <= 0x4dbf) || (cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0xf900 && cp <= 0xfaff)
+      || (cp >= 0x20000 && cp <= 0x2fa1f) || (cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0xac00 && cp <= 0xd7af)) weighted += 0.65
+    else if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) weighted += 0.28
+    else weighted += 0.45
+  }
+  return Math.ceil(weighted)
+}
+
 /** dsh-context display estimator: one system text block plus envelope. */
 function systemTokens(text: string): number {
   return Math.ceil(text.trim().length / 4) + 4
@@ -97,10 +110,10 @@ function applyAll(events: readonly SessionEvent[], state = init()): ContextLedge
   return events.reduce(applyContextLedgerEvent, state)
 }
 
-const CARD_BODY_TOKENS = messageTokens('MODEL-VISIBLE-CARD-BODY')
+const CARD_BODY_TOKENS = surfaceTokens('MODEL-VISIBLE-CARD-BODY')
 
 describe('ctxlod context ledger projection', () => {
-  it('uses the dsh-context display estimate and keeps system/tools/developer ahead of raw messages', () => {
+  it('prices raw nodes with the shared surface meter and keeps system/tools/developer ahead of raw messages', () => {
     const tools = [{ name: 'read_file', description: 'Read one file', inputSchema: { type: 'object' } }, { name: 'bash' }]
     const system = 'SYSTEM PROMPT 系统提示'
     const developer = 'developer instructions'
@@ -113,15 +126,15 @@ describe('ctxlod context ledger projection', () => {
       event(3, 'assistant/message', textMessage(assistant)),
       event(4, 'request/header', { header: { tools } }),
       event(5, 'request/context', { contextWindow: 1_000_000 }),
-      // Solver calibration is deliberately not applied to this read-only UI
-      // projection: its display totals follow the host inspector estimate.
+      // The calibrator never touches this read-only UI projection: raw and
+      // card nodes now share the archive-trigger surface meter (no k).
       event(6, 'plugin:ctxlod/state', { schemaVersion: 1, managed: true, activeConfigHash: 'h', hostProtocol: CTXLOD_HOST_PROTOCOL, calibrationK: 1.5 }),
     ])
     const view = contextLedgerView(state)
     const expectedSystem = systemTokens(system)
-    const expectedDeveloper = messageTokens(developer)
-    const expectedUser = messageTokens(user)
-    const expectedAssistant = messageTokens(assistant)
+    const expectedDeveloper = surfaceTokens(developer)
+    const expectedUser = surfaceTokens(user)
+    const expectedAssistant = surfaceTokens(assistant)
     const expectedTools = toolsTokens(tools)
     expect(view.version).toBe(CONTEXT_LEDGER_VIEW_VERSION)
     expect(view.version).toBe(3)
@@ -296,7 +309,7 @@ describe('ctxlod context ledger projection', () => {
       }),
     ])
     const view = contextLedgerView(state)
-    const raw0Tokens = messageTokens(rawC)
+    const raw0Tokens = surfaceTokens(rawC)
     expect(view.layers.map(layer => layer.level)).toEqual([2, 1, 0])
     const l2 = view.layers.find(layer => layer.level === 2)!
     const l1 = view.layers.find(layer => layer.level === 1)!
@@ -316,7 +329,7 @@ describe('ctxlod context ledger projection', () => {
     ])
     expect(l0).toMatchObject({ tokens: raw0Tokens, count: 1, cards: [] })
     expect(view.systemTokens).toBe(systemTokens(system))
-    expect(view.developerTokens).toBe(messageTokens(developer))
+    expect(view.developerTokens).toBe(surfaceTokens(developer))
     expect(view.toolsTokens).toBe(toolsTokens(tools))
     expect(view.messageTokens).toBe(view.developerTokens + l2.tokens + l1.tokens + l0.tokens)
     expect(view.totalTokens).toBe(
@@ -349,7 +362,7 @@ describe('ctxlod context ledger projection', () => {
       view.developerTokens,
       CARD_BODY_TOKENS,
       CARD_BODY_TOKENS,
-      messageTokens(rawC),
+      surfaceTokens(rawC),
       CARD_BODY_TOKENS,
     ])
     expect(view.meterSegments.reduce((sum, segment) => sum + segment.tokens, 0)).toBe(view.totalTokens)
@@ -472,7 +485,7 @@ describe('ctxlod context ledger projection', () => {
 
   it('publishes the rc4 projection key/version and falls back cleanly on absent or invalid wire values', () => {
     expect(CONTEXT_LEDGER_PROJECTION_KEY).toBe('ctxlodLayers')
-    expect(CONTEXT_LEDGER_STATE_VERSION).toBe(6)
+    expect(CONTEXT_LEDGER_STATE_VERSION).toBe(8)
     expect(contextLedgerProjectionDefinition.key).toBe(CONTEXT_LEDGER_PROJECTION_KEY)
     expect(contextLedgerProjectionDefinition.stateVersion).toBe(CONTEXT_LEDGER_STATE_VERSION)
     // The full layer/card inspector is on demand. Session-list summaries omit
@@ -580,21 +593,22 @@ describe('ctxlod context ledger projection', () => {
     expect(contextLedgerView(refreshed).managed).toBe(false)
   })
 
-  it('prices image blocks with the installed token-meter structural reference heuristic', () => {
+  it('prices image blocks through the shared surface meter (compact placeholder text)', () => {
     const imageBlock = {
       type: 'image',
       attachment: { id: 'img-1', width: 4096, height: 4096, mediaType: 'image/png' },
       offloaded: false,
     }
-    const { offloaded: _offloaded, ...reference } = imageBlock
-    const expectedImage = 4 + Math.ceil(JSON.stringify(reference).length / 4)
-    const expectedMessage = expectedImage + 4
     const state = applyAll([
       event(0, 'user/message', { content: [imageBlock] }),
       event(1, 'assistant/message', textMessage('described')),
     ])
     const view = contextLedgerView(state)
-    expect(view.messageTokens).toBe(expectedMessage + messageTokens('described'))
+    // rawEventText renders image blocks as their compact attachment placeholder
+    // ('[image attachmentId=… mime=…]') and prices it with the same
+    // character-class meter as every other raw node.
+    const expectedImage = surfaceTokens('[image attachmentId=? mime=image/png]')
+    expect(view.messageTokens).toBe(expectedImage + surfaceTokens('described'))
     expect(view.layers[0]!.tokens).toBe(view.messageTokens)
     expect(parseContextLedgerView(JSON.parse(JSON.stringify(view)))).toEqual(view)
   })

@@ -16,6 +16,8 @@
 import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { ownFoldSourceOf } from '../core/spans.js'
+import { estimateTokens } from '../core/tokens.js'
+import { wireEventText } from '../core/lod1.js'
 import {
   isInterimSegmentSource,
   lodLevelOfKind,
@@ -40,8 +42,15 @@ export const CTXLOD_HOST_PROTOCOL = 'ctxlod-host-v4' as const
  *     (compaction/start|summary|end or a surfaced compact-checkpoint).
  * v6: tool-result `compaction/prune` is routine, not native-compaction pollution;
  *     old v5 rows that treated it as pollution must be refolded.
+ * v7: node pricing switched to the same rawEventText character-class estimate
+ *     the archive triggers use (panel and decisions are now one meter);
+ *     old v7 rows priced with the chars/4 heuristic must be refolded.
+ * v8: node pricing dropped assistant history reasoning blocks — thinking-model
+ *     routes serialize them as `thinking` without counting them toward the
+ *     context window or input billing (dsh-llm-deepseek serialize.ts); old v7
+ *     rows that priced reasoning must be refolded.
  */
-export const CONTEXT_LEDGER_STATE_VERSION = 6 as const
+export const CONTEXT_LEDGER_STATE_VERSION = 8 as const
 /** Wire-view shape version; v3 carries the durable managed/legacy status. */
 export const CONTEXT_LEDGER_VIEW_VERSION = 3 as const
 
@@ -426,8 +435,9 @@ function cardNodeOf(event: SessionEvent, source: LodOwnSource): ContextLedgerNod
   const level = layerOfSource(source)
   const id = cardIdOf(source)
   const interim = isInterimSegmentSource(source)
-  const message = messageOf(event, eventType(event))
-  const tokens = messageContentTokens(message?.content, false)
+  // Same meter as the archive triggers: the card contributes what its own
+  // frozen text would weigh under the shared character-class estimate.
+  const tokens = estimateTokens(wireEventText(event))
   return {
     seq,
     tokens,
@@ -445,13 +455,15 @@ function regularNodeOf(event: SessionEvent, type: string): ContextLedgerNode {
   let kind: ContextLedgerNodeKind = 'raw'
   if (type === 'system/message') kind = 'system'
   else if (type === 'developer/message') kind = 'developer'
-  const message = messageOf(event, type)
+  // Panel and archive triggers share one meter: wireEventText over the event's
+  // actually-sent text (assistant history reasoning excluded — thinking-model
+  // routes keep it out of the context window and input billing). System
+  // messages keep their trimmed-length heuristic (they are never foldable).
   let tokens = 0
-  if (type === 'system/message') tokens = systemContentTokens(message?.content)
-  else if (type === 'assistant/message' || type === 'developer/message') {
-    tokens = messageContentTokens(message?.content, true)
+  if (type === 'system/message') {
+    tokens = systemContentTokens(messageOf(event, type)?.content)
   } else {
-    tokens = messageContentTokens(message?.content, false)
+    tokens = estimateTokens(wireEventText(event))
   }
   return {
     seq,
