@@ -1010,6 +1010,35 @@ describe('Orchestrator', () => {
     orchestrator.dispose()
   })
 
+  it('rule 3: commits the P0-budgeted multi-turn prefix as one replacement (not just the first turn)', async () => {
+    const { session, guard } = await managedSession('rule3-lod0-prefix-batch')
+    // Wire sizes: T1=1153, T2=1237, T3=1153, T4=1237, T5=1237 → total
+    // 6017 ≥ M0=6000. Solver plans [T1,T2,T3]=3543 ≥ P0=3000 in one batch.
+    for (const [turn, chars] of [[1, 4000], [2, 4300], [3, 4000], [4, 4300], [5, 4300]] as const) {
+      appendRichTurn(session, turn, chars)
+    }
+    session.append('turn/start', { turn: 6 })
+    const harness = createHarness(10_000_000)
+    const orchestrator = makeOrchestrator(harness.ctx, guard, {
+      solverRules: { ...RULES, lod0PrebakeTokens: 3000, lod0ReplaceTokens: 6000 },
+    })
+    orchestrator.attach(harness.ctx)
+    try {
+      await harness.preStep(session)
+      const afterFirst: any[] = await session.readEvents()
+      const foldsAfterFirst = afterFirst.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')
+      // Regression: slicing to the first action drops only T1 (1153) and leaves
+      // 4864 < M0=6000, so rule 3 stops after one tiny archive. The batch must
+      // be committed together: ~P0 (3543) removed, leaving 2474 < M0.
+      expect(foldsAfterFirst).toHaveLength(3)
+      await harness.preStep(session)
+      const afterSecond: any[] = await session.readEvents()
+      expect(afterSecond.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')).toHaveLength(3)
+    } finally {
+      orchestrator.dispose()
+    }
+  })
+
   it('rule 3: stops LOD1 replacement when the remaining L1 falls below M1 even with a ready L2 card', async () => {
     const { session, guard, folds } = await managedLod1Session('rule3-lod1-stop', 4)
     const t = folds.map(fold => fold.source.cardTokens)

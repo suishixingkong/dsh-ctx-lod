@@ -1319,10 +1319,15 @@ export class Orchestrator {
     let committed = false
     if (decision.actions.length > 0) {
       try {
-        // Rule 3: one replacement per step. After each commit the remaining
-        // uncompressed material of this layer is re-measured against M; only
-        // when it still reaches M may the next ready replacement happen.
-        await this.commitSettlementActions(snapshot, decision.actions.slice(0, 1), s)
+        // `decision.actions` is already ONE budgeted replacement batch: at
+        // LOD0 the solver packs consecutive raw turns to the prefix closest
+        // to P0 (or stops after a single ~P0 slice brick); higher levels
+        // emit at most one card promotion. Commit the whole batch — slicing
+        // to actions[0] drops only the first (possibly tiny) turn, and rule 3
+        // then stops because the remaining LOD0 is already below M0.
+        // After each batch, re-measure on a fresh surface: rule 3 stops
+        // further replacements once the remaining tokens fall below M.
+        await this.commitSettlementActions(snapshot, decision.actions, s)
         committed = true
       } catch (error: unknown) {
         if (!s.signal.aborted) {
@@ -1343,7 +1348,8 @@ export class Orchestrator {
         return snapshot
       }
       // Re-decide this same layer on the fresh surface. If the remaining
-      // layer tokens fell below M the next solve yields no action.
+      // layer tokens fell below M the next solve yields no action; otherwise
+      // it plans the next P0-budgeted replacement batch.
       return this.settleFromLevel(s, level, snapshot)
     }
     if (snapshot.maxLevel <= level) return snapshot
