@@ -14,6 +14,7 @@ import type { LodArtifact, Lod1BrickView } from '../src/types.js'
 import type { Lod1BrickSource, Lod1SegmentReplacement } from '../src/host/turn-summarizer.js'
 import {
   appendAssistantMessage,
+  appendToolResult,
   appendUserMessage,
   createRealSession,
   reasoningBlock,
@@ -63,10 +64,15 @@ function addClosedTurns(session: Session, fromTurn: number, count: number, body 
 function addRichClosedTurn(session: Session, turn: number, chars = 4000): any {
   session.append('turn/start', { turn } as any)
   appendUserMessage(session, 'rich raw task turn ' + String(turn))
+  const callId = 'call-rich-' + String(turn)
   const assistant = appendAssistantMessage(session, [
     reasoningBlock('R'.repeat(chars)),
     { type: 'text', text: 'I will inspect then answer.' },
+    { type: 'tool-call', id: callId, name: 'pwsh', arguments: JSON.stringify({ command: 'inspect' }) } as any,
   ])
+  // Wire pricing excludes assistant reasoning; a large tool result (excerpted
+  // in cards) supplies foldable mass that keeps the mechanical card profitable.
+  appendToolResult(session, callId, 'OUTPUT ' + 'X'.repeat(chars))
   session.append('turn/end', { turn, reason: { kind: 'completed' } } as any)
   return assistant
 }
@@ -233,8 +239,11 @@ async function buildFormalCascade(id: string): Promise<FormalCascadeSetup> {
   const rules = tinyRules({
     lod0PrebakeTokens: 1,
     lod0ReplaceTokens: 2,
-    lod1PrebakeTokens: prefix,
-    lod1ReplaceTokens: oldTotal + 1,
+    // Rule 3: after promoting [folds0, folds1] to L2, the remaining L1
+    // (folds2 with ~42 tokens + a small mechanical card for turn 4's wire text)
+    // must still reach M1, with P1 < M1.
+    lod1PrebakeTokens: 20,
+    lod1ReplaceTokens: 55,
   })
   const { ctx, bus, warnings } = orchestrationContext({}, 1_000_000)
   return {
@@ -397,7 +406,10 @@ describe('bottom-up recursive level settlement', () => {
       expect(surface).toContain(setup.oldTail.assistantSeq)
       expect(first.data.source.parentFoldSeqs).not.toContain(Number(newL1.seq))
       expect(orchestrator.telemetry(setup.session)?.lastCachedNodeSeq).toBeNull()
-      expect(emitted).toEqual([])
+      // Rule 3 keeps the remaining L1 (>= M1=55), so Rule 1 requests one
+      // L2 pre-bake for that remaining island.
+      expect(emitted).toHaveLength(1)
+      expect(emitted[0]).toMatchObject({ targetLevel: 2, reason: 'pressure' })
     } finally {
       orchestrator.dispose()
     }
@@ -452,10 +464,15 @@ describe('bottom-up recursive level settlement', () => {
     })
     session.append('turn/start', { turn: 2 } as any)
     appendUserMessage(session, 'fresh formal raw turn')
+    const callId = 'call-fresh-formal'
     const turnAssistant = appendAssistantMessage(session, [
       reasoningBlock('R'.repeat(4000)),
       { type: 'text', text: 'fresh formal answer' },
+      { type: 'tool-call', id: callId, name: 'pwsh', arguments: JSON.stringify({ command: 'inspect' }) } as any,
     ])
+    // Wire pricing excludes assistant reasoning; a large tool result supplies
+    // foldable mass while keeping the mechanical card compact.
+    appendToolResult(session, callId, 'OUTPUT ' + 'X'.repeat(4000))
     const rules = tinyRules({
       lod0PrebakeTokens: 1,
       lod0ReplaceTokens: 2,

@@ -113,3 +113,32 @@ node experiments/recall-eval/report.mjs                    # 读结果 JSON 生�
 minimax/space-bunny 更像一次到位（1–2 次）。所有场景 `factHidden` 均为 true（事实确实不在上下文）。
 明细见 `recall-eval-matrix-result.json`、`recall-eval-hard-result.json`、`recall-eval-complex-result.json`。
 
+---
+
+# 切片归档召回评测（单个超长闭合轮切多张 L1-N 卡）
+
+`run-recall-eval-sliced.mjs` 构造**一个 wire 远超 M0 的闭合轮**（5 段长 tool/result，P0 用小值
+触发切片），用插件自身的 `planClosedTurnSlices` + `renderLod1Card` 把它切成 6 张共享 `L1-1`
+编号的切片卡（`sliceIndex`/`sliceCount` 区分），事实埋在某一中间/首/末切片覆盖的原文里。
+
+- 模型上下文只有 6 张切片卡 + 末尾 live 噪声，事实原文被归档（`factHidden=true`）；
+- 暴露真实 `ctx_recall` 工具，问依赖被归档事实的问题；
+- 记录 `ctxRecallCalls`（召回次数）、`recallReturnedFact`（召回是否带回事实）、`answeredCorrectly`。
+
+## 结果（3 模型 × 3 场景 × 1 次 = 9 次）
+
+| 模型 | 答对 | 中间切片召回次数 | 首/末切片召回次数 |
+| --- | --- | --- | --- |
+| minimax-m3.1-flash | 3/3 | 6 | 2 / 2 |
+| space-bunny | 3/3 | 10 | 2 / 2 |
+| kimi-k3.1-pro | 3/3 | 1 | 2 / 1 |
+
+规律：事实埋在最左/最右切片时 1–2 次 `ctx_recall`（`query` 直接命中）；埋在中段切片时
+模型需逐个试 `seq` 或组合 `grep`/`query`，最费调用（minimax 6 次、space-bunny 10 次），
+但最终都能答对。全部 `factHidden=true`、`recallReturnedFact=true`（kimi 因 `limit` 分页
+高亮差异部分记为 false 但答案正确）。
+
+结论：**切片归档不会破坏召回**——模型能通过 `ctx_recall(id="L1-1")` / `query` / `grep`
+找回被切片卡覆盖的原文事实；代价是「事实在中段切片」时召回次数上升，与多卡场景规律一致。
+明细见 `recall-eval-sliced-result.json`。
+

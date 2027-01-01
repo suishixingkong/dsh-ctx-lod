@@ -195,8 +195,12 @@ export function resolveSolverRules(
 export interface SolverLod1Brick {
   readonly turnStartSeq: number
   readonly turnEndSeq: number
-  /** Original raw source intervals covered by this complete turn brick. */
+  /** Original raw source intervals covered by this brick (full turn or one slice). */
   readonly sourceSpans: readonly Span[]
+  /** 1-based slice ordinal when a closed turn is split, undefined otherwise. */
+  readonly sliceIndex?: number
+  /** Total slice count when a closed turn is split, undefined otherwise. */
+  readonly sliceCount?: number
   /** Effective card cost for this decision (includes an attached ready summary). */
   readonly cardTokens: number
   readonly rawTokens: number
@@ -852,11 +856,19 @@ function evaluateLevel0(
     if (input.availableLod1Bricks === undefined) return undefined
     if (block.turnStartSeq === undefined || block.turnEndSeq === undefined) return undefined
     const blockSpans = normalizeSourceSpans(block.sourceSpans)
+    const sameSpans = (brick: SolverLod1Brick): boolean =>
+      Array.isArray(brick.sourceSpans)
+      && spansEqual(normalizeSourceSpans(brick.sourceSpans), blockSpans)
     return input.availableLod1Bricks.find(brick =>
       brick.turnStartSeq === block.turnStartSeq
       && brick.turnEndSeq === block.turnEndSeq
-      && Array.isArray(brick.sourceSpans)
-      && spansEqual(normalizeSourceSpans(brick.sourceSpans), blockSpans))
+      && brick.sliceIndex !== undefined
+      && sameSpans(brick))
+      ?? input.availableLod1Bricks.find(brick =>
+        brick.turnStartSeq === block.turnStartSeq
+        && brick.turnEndSeq === block.turnEndSeq
+        && brick.sliceIndex === undefined
+        && sameSpans(brick))
   }
   const emergencyOnly = emergencyCeilingReached && layer0Tokens < rules.lod0ReplaceTokens
   const neededNetRemoval = totalTokens - emergencyCeilingTokens

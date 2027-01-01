@@ -151,7 +151,7 @@ L2-1 · 覆盖 L1-1~L1-6（seq 4-312） · 8.4 万 tokens → 1.1 万 tokens，�
 在支持 `sessionProjections` 与 `conversation.session.panel.section` 的 DSH `0.3.0-rc.4` 及后续版本中，插件会在右侧会话面板新增只读的 **`LOD 上下文`** 分区：
 
 - 按模型实际可见顺序分段展示 **系统提示词**（仅 `system/message`）、**工具定义**、**Developer 指令**、**原文（未压缩）** 及各阶归档卡（`LOD1` / `LOD2` / `LOD3+`）；顶部总量与窗口占用率沿用 Harness `contextPressure` 的 provider 锚定口径；
-- 分类 token 值使用与 Harness `contextBreakdown` 相同的固定启发式估算（文本按 4 字符/token、块与角色开销、图片按结构化引用），并保持**未按 provider 锚定比例缩放**；工具定义和 Developer 指令不再被并入“系统提示词”。“对话消息”合计（Developer + 未压缩原文 + 归档卡）也在信息框中单列。需要注意：Harness 的 `contextBreakdown.messageTokens` 不会扣减 LOD 未附带 shadow-price 的替换，所以归档后 Harness 的“对话消息”可能偏高；本插件按当前实际表面（已扣除被替换节点）统计；
+- 分类 token 值与归档触发**同源计量**（投影 state v8 起）：原文（未压缩）与归档卡使用与求解器 M0/P0 触发完全相同的 `wireEventText` 字符类别加权估算（按路由实际序列化口径剔除 assistant 历史 reasoning 与 user/tool-result 中的 reasoning/tool-call 块；ASCII 字母 0.28/字符、CJK 0.65/字符、其他 0.45/字符，不乘校准系数 k），因此面板显示的“未压缩原文”就是触发判定所用的数字；系统提示词保留修剪文本估算、工具定义与 Developer 指令独立成段，全部**未按 provider 锚定比例缩放**。“对话消息”合计（Developer + 未压缩原文 + 归档卡）也在信息框中单列。需要注意：Harness 的 `contextBreakdown.messageTokens` 不会扣减 LOD 未附带 shadow-price 的替换，所以归档后 Harness 的“对话消息”可能偏高；本插件按当前实际表面（已扣除被替换节点）统计；
 - 信息框新增 **上下文压缩情况**：没有归档卡时显示空闲态；已有归档时显示 `已归档原文 → 归档卡`、节省 token 与百分比、当前未压缩原文、归档卡总数及各 LOD 层卡数；
 - 悬停或键盘聚焦色段可查看段身份、估算 token 与双分母占比（占已用上下文 / 占窗口），悬停底部图例可联动高亮同组全部区段；
 - 可在插件配置页通过 `lodMeterHeightPx`（`8–48` px）即时调节计量条高度；在不支持该槽位的旧版 DSH 宿主中自动静默隐藏，不影响折叠与召回功能。
@@ -357,7 +357,7 @@ L2-1 · 覆盖 L1-1~L1-6（seq 4-312） · 8.4 万 tokens → 1.1 万 tokens，�
 - **DSH `0.3.0-rc.4` 右侧「LOD 上下文」只读分层仪表**：
   - 宿主侧通过可选的 `sessionProjections` 注册只读投影 `ctxlodLayers`（`wire.summary: false`，不进入侧边栏会话列表摘要；纯同步折叠当前表面，按表面位置定位替换端点以兼容延迟折叠产生的 `startSeq > endSeq` 非单调区间，空/纯空白系统消息计为 `0`，句柄随注入子作用域自动释放，不写日志、不修改模型上下文）；
   - 客户端在右侧会话面板的 `conversation.session.panel.section` 槽位渲染「LOD 上下文」分区，按模型可见顺序分段展示独立分类的系统提示词、工具定义、Developer 指令、未压缩原文及各阶 `LOD1` / `LOD2` / `LOD3+` 归档卡（已用上下文铺满横条，顶部显示中文单位总量与窗口占用率），支持悬停/键盘聚焦防裁剪提示、图例分组联动高亮，以及无窗口/超窗/异常投影数据的安全降级；信息框另展示“上下文压缩情况”（空闲/已归档统计）；
-  - 标题总量与窗口优先锚定宿主 `contextPressure`，但**只锚定总计**，分类 token 保持与 Harness `contextBreakdown` 相同的固定启发式、不按锚定比例缩放；`meterSegments` 使用独立的 `system` / `tools` / `developer` / `raw` / `lod` 分类，不再把工具和 Developer 指令并入系统提示词；不修改核心求解器校准逻辑与第三方 `dsh-context` 插件；在未提供该能力的旧版 DSH 宿主上自动静默隐藏。
+  - 标题总量与窗口优先锚定宿主 `contextPressure`，但**只锚定总计**；分类 token 与归档触发同源计量（raw 节点/归档卡用 `wireEventText` 字符类别加权（按路由实际序列化剔除历史 reasoning）、不乘校准系数 k，系统提示词/工具定义/Developer 指令保留各自口径），不按锚定比例缩放；`meterSegments` 使用独立的 `system` / `tools` / `developer` / `raw` / `lod` 分类，不再把工具和 Developer 指令并入系统提示词；不修改第三方 `dsh-context` 插件；在未提供该能力的旧版 DSH 宿主上自动静默隐藏。
 - **LOD 计量条高度可配置（`lodMeterHeightPx`）**：
   - 在原生 Schemastery Schema、宿主校验与可视化配置页「高级与实验开关组」中新增 `lodMeterHeightPx`（`8–48` 的整数，默认 `16`）；
   - 客户端通过纯快照与可选 `ctx.inject(['configForms'])` 监听配置变化与卸载清理，该配置项仅影响右侧计量条显示，排除在 `configHash` 之外，保存后即时生效，兼容未设置该键的旧配置文件。

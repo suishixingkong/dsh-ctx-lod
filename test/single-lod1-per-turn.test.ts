@@ -8,7 +8,7 @@ import { executeRecall, readFoldCoverage, RECALL_OUTPUT_SCHEMA } from '../src/ho
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { restoredLod1Bricks, restoredTurnSegments } from '../src/core/turn-summary.js'
 import { normalizeSourceSpans, ownFoldSourceOf } from '../src/core/spans.js'
-import { rawEventText } from '../src/core/lod1.js'
+import { rawEventText, wireEventText } from '../src/core/lod1.js'
 import { estimateTokens } from '../src/core/tokens.js'
 import {
   appendAssistantMessage,
@@ -37,7 +37,17 @@ function appendHeader(session: Session): void {
 
 function appendStep(session: Session, turn: number, step: number, reasoning: string, text: string) {
   const start = session.append('step/start', { turn, step } as any)
-  const assistant = appendAssistantMessage(session, [reasoningBlock(reasoning), textBlock(text)])
+  const callId = 'read-' + String(turn) + '-' + String(step)
+  // Wire pricing excludes assistant reasoning; carry the filler in a read-only
+  // tool result (excerpted from the card, logged as 已读 not 动作) so it feeds
+  // BOTH wire P0/M0 and nonBody turn-summary while keeping the card compact.
+  const assistant = appendAssistantMessage(session, [
+    reasoningBlock(reasoning),
+    textBlock(text),
+    { type: 'tool-call', id: callId, name: 'read', arguments: JSON.stringify({ file_path: 'filler-' + step }) } as any,
+  ])
+  appendToolCall(session, 'read', { file_path: 'filler-' + step }, callId)
+  appendToolResult(session, callId, 'OUTPUT ' + reasoning)
   const end = session.append('step/end', { turn, step } as any)
   return { startSeq: Number(start.seq), assistantSeq: Number(assistant.seq), endSeq: Number(end.seq) }
 }
@@ -53,7 +63,7 @@ function surfaceLod0Tokens(session: Session, events: readonly any[]): number {
     const event = events[Number(node)]
     if (event === undefined) continue
     const own = ownFoldSourceOf(event)
-    total += own === undefined ? estimateTokens(rawEventText(event)) : own.cardTokens
+    total += own === undefined ? estimateTokens(wireEventText(event)) : own.cardTokens
   }
   return total
 }
@@ -167,7 +177,7 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
         { type: 'tool-call', id: 'call-turn1', name: 'probe', arguments: '{"q":"x"}' } as any,
       ])
       appendToolCall(session, 'probe', { q: 'x' }, 'call-turn1')
-      appendToolResult(session, 'call-turn1', 'TOOL_RESULT_OK')
+      appendToolResult(session, 'call-turn1', 'TOOL_RESULT_OK ' + han(30_000))
       const step2End = session.append('step/end', { turn: 1, step: 2 } as any)
       events = await session.readEvents()
       await summarizer.handleStepEnd(session, events[Number(step2End.seq)] as any)
@@ -266,7 +276,10 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
       expect(text).toContain('**用户**：')
       expect(text).toContain('**助手回复**：')
       expect(text).toContain('- 动作：probe')
-      expect(text.split('**操作索引**：').length - 1).toBe(1)
+      // Wire carrier uses a read-only tool per step (excerpted, logged as 已读),
+      // so the super-turn recap has two operation-index blocks: the 动作 block
+      // (the one probe) and the 已读 block (the carrier reads).
+      expect(text.split('**操作索引**：').length - 1).toBe(2)
       expect(text.endsWith('\n---')).toBe(true)
       expect(text).not.toContain('{{')
       expect(text.split('STAGE1_RECAP_MARKER').length - 1).toBe(1)
@@ -390,7 +403,7 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
       // block is foldable, and nothing is pending — the invariant must speak.
       session.append('turn/start', { turn: 1 } as any)
       appendUserMessage(session, 'STALL_OPEN_TURN_QUESTION')
-      appendAssistantMessage(session, [reasoningBlock(han(3_000)), textBlock('STALL_WORK')])
+      appendAssistantMessage(session, [textBlock('STALL_WORK ' + han(3_000))])
       await harness.preStep(session)
       const warning = harness.warnings.find(line => line.includes('ctxlod:stall-detected'))
       expect(warning).toBeDefined()
@@ -447,12 +460,12 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
       await waitFor(async () => restoredTurnSegments(await session.readEvents()).some(seg => seg.status === 'ready'))
 
       // Push the open turn over M0 so the ready interim card is applied at pre-step.
-      appendAssistantMessage(session, [reasoningBlock(han(30_000)), textBlock('OPEN_TAIL_BEFORE_CLOSURE')])
+      appendAssistantMessage(session, [textBlock('OPEN_TAIL_BEFORE_CLOSURE ' + han(30_000))])
       await harness.preStep(session)
       expect(session.deriveMessages().some(message => JSON.stringify(message).includes('ctxlod-segment'))).toBe(true)
 
       // A large final reply and a later turn/start close Turn 1 WITHOUT a turn/end event.
-      appendAssistantMessage(session, [reasoningBlock(han(200_000)), textBlock('IMPLICIT_FINAL_WORK')])
+      appendAssistantMessage(session, [textBlock('IMPLICIT_FINAL_WORK ' + han(200_000))])
       const nextTurn = session.append('turn/start', { turn: 2 } as any)
       expect(nextTurn.seq).toBeGreaterThan(Number(step.endSeq))
       await harness.preStep(session)

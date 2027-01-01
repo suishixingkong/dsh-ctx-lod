@@ -90,6 +90,12 @@ function appendHugeCompletedTurn(session: Session, turn: number, marker: string)
     reason: 'initial',
   } as any)
   appendAssistantMessage(session, [reasoningBlock(han(70_000)), textBlock('HUGE_WORK_' + marker)])
+  // Orphan tool/result (no tool-call): wire-visible + nonBody-visible + excerpted
+  // from the card, so the huge turn stays profitable at the lowered M0.
+  session.append('tool/result', {
+    turn, step: 1,
+    message: { id: 'huge-r-' + String(turn), role: 'tool', content: [{ type: 'text', text: 'HUGE_OUTPUT ' + han(70_000) }], source: { kind: 'tool' } },
+  } as any, { surfaceOp: 'append' } as any)
   appendAssistantMessage(session, 'HUGE_FINAL_' + marker)
   return Number(session.append('turn/end', { turn, reason: { kind: 'completed' } } as any).seq)
 }
@@ -323,7 +329,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       reason: 'initial',
     } as any)
     parent.append('step/start', { turn: 1, step: 1 } as any)
-    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(20_000)), textBlock('SEGMENT_WORK')])
+    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(200)), textBlock('SEGMENT_WORK ' + 'R'.repeat(200))])
     const end = parent.append('step/end', { turn: 1, step: 1 } as any)
     const prefix = await parent.readEvents()
     const gate = deferred<void>()
@@ -373,7 +379,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       reason: 'initial',
     } as any)
     parent.append('step/start', { turn: 1, step: 1 } as any)
-    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(20_000)), textBlock('SECOND_MERGE_WORK')])
+    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(200)), textBlock('SECOND_MERGE_WORK ' + 'R'.repeat(200))])
     const end = parent.append('step/end', { turn: 1, step: 1 } as any)
     const prefix = await parent.readEvents()
     const cut = prefix.length
@@ -441,7 +447,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       reason: 'initial',
     } as any)
     parent.append('step/start', { turn: 1, step: 1 } as any)
-    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(20_000)), textBlock('FIRST_STEP_PENDING_WORK')])
+    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(200)), textBlock('FIRST_STEP_PENDING_WORK ' + 'R'.repeat(200))])
     const step1End = parent.append('step/end', { turn: 1, step: 1 } as any)
     parent.append('step/start', { turn: 1, step: 2 } as any)
     appendAssistantMessage(parent, [reasoningBlock('R'.repeat(200)), textBlock('SECOND_STEP_RESERVED_RANGE')])
@@ -522,7 +528,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       reason: 'initial',
     } as any)
     parent.append('step/start', { turn: 1, step: 1 } as any)
-    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(20_000)), textBlock('RACE_PARENT_WORK')])
+    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(200)), textBlock('RACE_PARENT_WORK ' + 'R'.repeat(200))])
     const end = parent.append('step/end', { turn: 1, step: 1 } as any)
     const prefix = await parent.readEvents()
     const cut = prefix.length
@@ -584,7 +590,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       reason: 'initial',
     } as any)
     parent.append('step/start', { turn: 1, step: 1 } as any)
-    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(20_000)), textBlock('WAITING_CHILD_WORK')])
+    appendAssistantMessage(parent, [reasoningBlock('R'.repeat(200)), textBlock('WAITING_CHILD_WORK ' + 'R'.repeat(200))])
     const end = parent.append('step/end', { turn: 1, step: 1 } as any)
     const gate = deferred<void>()
     const fake = createFakeLlm({

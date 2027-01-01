@@ -1090,7 +1090,22 @@ function findArchiveById(
   cardId: string,
   surfaceNodes?: ReadonlySet<number>,
 ): ArchiveRecord | undefined {
-  let fallback: ArchiveRecord | undefined
+  const all = findArchivesById(events, cardId, surfaceNodes)
+  return all[0]
+}
+
+/**
+ * Every model-visible formal archive card sharing one short id. A split closed
+ * turn commits several `ctxlod-lod1` cards with the same `L1-N` id, so recall
+ * must span the union of their sourceSpans rather than stopping at the first.
+ */
+function findArchivesById(
+  events: readonly SessionEvent[],
+  cardId: string,
+  surfaceNodes?: ReadonlySet<number>,
+): ArchiveRecord[] {
+  const onSurface: ArchiveRecord[] = []
+  const fallback: ArchiveRecord[] = []
   for (const event of events) {
     if (event === undefined) continue
     const source = ownFoldSourceOf(event)
@@ -1098,13 +1113,11 @@ function findArchiveById(
     if (source.kind === 'ctxlod-segment') continue
     if (normalizeCardId(source.cardId) === cardId) {
       const record = { seq: Number(event.seq), source, cardId }
-      // A migrated log can contain the same short id twice. Always prefer the
-      // record that is actually on the current model-visible surface.
-      if (surfaceNodes?.has(Number(event.seq)) === true) return record
-      if (fallback === undefined) fallback = record
+      if (surfaceNodes?.has(Number(event.seq)) === true) onSurface.push(record)
+      else if (fallback.length === 0) fallback.push(record)
     }
   }
-  return fallback
+  return onSurface.length > 0 ? onSurface : fallback
 }
 
 type BackgroundReference =
@@ -2373,13 +2386,17 @@ async function executeArchiveRecall(
     ? [...preloadedEvents]
     : (await session.readEvents()).filter((event): event is SessionEvent => event !== undefined)
   const surfaceSet = new Set([...session.surface.nodes].map(Number))
-  const target = findArchiveById(events, cardId, surfaceSet)
-  if (target === undefined) throw new ToolArgsError(['archive id ' + cardId + ' was not found in this session'])
+  const targets = findArchivesById(events, cardId, surfaceSet)
+  if (targets.length === 0) throw new ToolArgsError(['archive id ' + cardId + ' was not found in this session'])
+  const target = targets[0] as ArchiveRecord
   const level = lodLevelOfKind(target.source.kind)
   if (level === undefined) throw new ToolArgsError(['archive id ' + cardId + ' has no valid LOD level'])
   const onScreen = surfaceSet.has(target.seq)
   if (level === 1) {
-    const spans = normalizeSourceSpans(target.source.sourceSpans)
+    // Union of every slice's sourceSpans: a split closed turn shares one L1 id.
+    const spans = normalizeSourceSpans(
+      targets.flatMap(record => normalizeSourceSpans(record.source.sourceSpans)),
+    )
     const rawSeqs: number[] = []
     const seen = new Set<number>()
     for (const [start, end] of spans) {
@@ -2680,7 +2697,8 @@ export async function executeRecall(
     if (cardId === undefined) throw new ToolArgsError(['id must be an archive id L{level}-{n} or media id M-{n}'])
     if (rawArgs.grep !== undefined) throw new ToolArgsError(['grep only applies to seq mode'])
     const events = (await session.readEvents()).filter((event): event is SessionEvent => event !== undefined)
-    const target = findArchiveById(events, cardId, new Set([...session.surface.nodes].map(Number)))
+    const targets = findArchivesById(events, cardId, new Set([...session.surface.nodes].map(Number)))
+    const target = targets[0]
     if (target === undefined) {
       const background = findBackgroundBrickByCardId(
         events,
@@ -2708,7 +2726,10 @@ export async function executeRecall(
       return archiveUnavailableResult(cardId)
     }
     if (hasQuery || hasFilters) {
-      return executeQueryRecall(session, rawArgs, { id: cardId, sourceSpans: target.source.sourceSpans }, events)
+      const spans = normalizeSourceSpans(
+        targets.flatMap(record => normalizeSourceSpans(record.source.sourceSpans)),
+      )
+      return executeQueryRecall(session, rawArgs, { id: cardId, sourceSpans: spans }, events)
     }
     return executeArchiveRecall(session, rawArgs, cardId, events)
   }

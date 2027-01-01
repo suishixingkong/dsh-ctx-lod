@@ -16,6 +16,8 @@ import { estimateTokens } from '../src/core/tokens.js'
 import { rawEventText } from '../src/core/lod1.js'
 import {
   appendAssistantMessage,
+  appendToolCall,
+  appendToolResult,
   appendUserMessage,
   createRealSession,
   reasoningBlock,
@@ -47,7 +49,9 @@ function appendStep(session: Session, turn: number, step: number, reasoning: str
   assistantSeq: number
 } {
   const start = session.append('step/start', { turn, step } as any)
-  const assistant = appendAssistantMessage(session, [reasoningBlock(reasoning), textBlock(text)])
+  // Wire pricing excludes assistant reasoning (nonBody/segment still count it),
+  // so carry the same filler in the text block for the P0/M0 wire trigger.
+  const assistant = appendAssistantMessage(session, [reasoningBlock(reasoning), textBlock(text + ' ' + reasoning)])
   const end = session.append('step/end', { turn, step } as any)
   return { startSeq: Number(start.seq), endSeq: Number(end.seq), assistantSeq: Number(assistant.seq) }
 }
@@ -374,7 +378,15 @@ describe('SPEC v3 intra-turn 150k/200k super-turn pipeline', () => {
     const { summarizer, segmentEndSeq } = await prepareSegment(session, guard, fake)
     expect(fake.calls).toHaveLength(1)
     const turnStartSeq = 1
-    const finalAssistant = appendAssistantMessage(session, 'FINAL_REPLY_LIGHT')
+    // Wire pricing excludes assistant reasoning, so the light tail must carry
+    // enough wire mass (via a compact tool result, excerpted from the card) to
+    // keep the sealed turn brick profitable at the lowered M0.
+    const finalAssistant = appendAssistantMessage(session, [
+      textBlock('FINAL_REPLY_LIGHT'),
+      { type: 'tool-call', id: 'light-tail-call', name: 'probe', arguments: '{"q":"light"}' } as any,
+    ])
+    appendToolCall(session, 'probe', { q: 'light' }, 'light-tail-call')
+    appendToolResult(session, 'light-tail-call', 'LIGHT_TAIL ' + 'X'.repeat(400))
     const turnEnd = session.append('turn/end', { turn: 1, reason: { kind: 'completed' } } as any)
     await summarizer.handleTurnEnd(session, turnEnd)
     await waitFor(async () => restoredTurnSummaries(await session.readEvents()).size === 1)

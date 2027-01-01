@@ -534,6 +534,10 @@ export function parseLod1BrickRecord(value: unknown, scope?: ArchiveFileScope): 
   const normalized = normalizeSourceSpans(spans)
   if (normalized.length === 0) return undefined
   if (value.cardId !== undefined && normalizeCardId(value.cardId) === undefined) return undefined
+  const sliceIndex = value.sliceIndex === undefined ? undefined : Number(value.sliceIndex)
+  const sliceCount = value.sliceCount === undefined ? undefined : Number(value.sliceCount)
+  if (sliceIndex !== undefined && (!Number.isSafeInteger(sliceIndex) || sliceIndex < 1 || sliceCount === undefined)) return undefined
+  if (sliceCount !== undefined && (!Number.isSafeInteger(sliceCount) || sliceCount < 1 || (sliceIndex !== undefined && sliceIndex > sliceCount))) return undefined
   if (value.summaryEmbedded !== undefined && typeof value.summaryEmbedded !== 'boolean') return undefined
   const cardId = normalizeCardId(value.cardId)
   return {
@@ -551,6 +555,8 @@ export function parseLod1BrickRecord(value: unknown, scope?: ArchiveFileScope): 
     sourceSpans: normalized.map(span => [span[0], span[1]] as [number, number]),
     configHash: value.configHash,
     ...(cardId === undefined ? {} : { cardId }),
+    ...(sliceIndex === undefined ? {} : { sliceIndex }),
+    ...(sliceCount === undefined ? {} : { sliceCount }),
     ...(value.summaryEmbedded === true ? { summaryEmbedded: true } : {}),
     mediaRefs: normalizeMediaRefs(value.mediaRefs),
     skills: normalizeSkillRefs(value.skills),
@@ -598,7 +604,7 @@ export function turnKey(startSeq: number, endSeq: number): string {
   return String(startSeq) + ':' + String(endSeq)
 }
 
-/** Latest valid persisted LOD1 brick per turn range, preserving log order on ties. */
+/** Latest valid persisted LOD1 brick per turn range (or per slice key), preserving log order on ties. */
 export function restoredLod1Bricks(
   events: readonly SessionEvent[],
   scope?: ArchiveFileScope,
@@ -610,9 +616,15 @@ export function restoredLod1Bricks(
     if (record?.type !== LOD1_BRICK_RECORD_TYPE) continue
     const parsed = parseLod1BrickRecord(record.data, scope)
     if (parsed === undefined) continue
-    byKey.set(turnKey(parsed.turnStartSeq, parsed.turnEndSeq), parsed)
+    const key = parsed.sliceIndex === undefined
+      ? turnKey(parsed.turnStartSeq, parsed.turnEndSeq)
+      : turnKey(parsed.turnStartSeq, parsed.turnEndSeq) + ':' + String(parsed.sliceIndex)
+    byKey.set(key, parsed)
   }
-  return [...byKey.values()].sort((a, b) => a.turnStartSeq - b.turnStartSeq || a.turnEndSeq - b.turnEndSeq)
+  return [...byKey.values()].sort((a, b) =>
+    a.turnStartSeq - b.turnStartSeq
+    || a.turnEndSeq - b.turnEndSeq
+    || (a.sliceIndex ?? 0) - (b.sliceIndex ?? 0))
 }
 
 /** Latest valid persisted turn-summary sidecar per turn range. */

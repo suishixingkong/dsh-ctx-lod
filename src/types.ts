@@ -286,6 +286,10 @@ export interface Lod1BrickRecord {
   readonly sourceSpans: readonly (readonly [number, number])[]
   readonly configHash: string
   readonly cardId?: string
+  /** 1-based slice ordinal within a split closed turn (undefined for unsplit bricks). */
+  readonly sliceIndex?: number
+  /** Total slice count for this closed turn (undefined for unsplit bricks). */
+  readonly sliceCount?: number
   /** True when the brick text already embeds the full combined turn recap. */
   readonly summaryEmbedded?: boolean
   readonly mediaRefs?: readonly LodMediaRef[]

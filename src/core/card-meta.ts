@@ -100,6 +100,8 @@ export interface Lod1IdOccupant {
   readonly source: 'surface-card' | 'brick'
   /** Owning turn start seq when derivable from the durable log. */
   readonly turnStartSeq?: number
+  /** 1-based slice ordinal within a split closed turn. */
+  readonly sliceIndex?: number
 }
 
 interface TurnRange {
@@ -208,9 +210,59 @@ export function collectLod1IdOccupants(events: readonly SessionEvent[]): Lod1IdO
       ...(typeof rawBrick.turnStartSeq === 'number' && Number.isSafeInteger(rawBrick.turnStartSeq)
         ? { turnStartSeq: rawBrick.turnStartSeq }
         : {}),
+      ...(typeof rawBrick.sliceIndex === 'number' && Number.isSafeInteger(rawBrick.sliceIndex)
+        ? { sliceIndex: rawBrick.sliceIndex }
+        : {}),
     })
   }
   return occupants
+}
+
+/**
+ * Allocate a globally unique L1 id for one turn slice.
+ * Slices of one split turn share the turn's natural ordinal in `L1-N` and are
+ * distinguished by `turnStartSeq + sliceIndex` in the sidecar; when a later
+ * turn already claimed `L1-N`, the allocator picks the next free ordinal as
+ * usual. For unsplit slices this is identical to {@link allocLod1CardId}.
+ */
+export function allocLod1SliceCardId(
+  events: readonly SessionEvent[],
+  turnStartSeq: number,
+  naturalOrdinal: number,
+  sliceIndex: number,
+  sliceCount: number,
+  occupants: readonly Lod1IdOccupant[] = collectLod1IdOccupants(events),
+): string {
+  if (sliceCount <= 1) return allocLod1CardId(events, turnStartSeq, naturalOrdinal, occupants)
+  const base = allocLod1CardId(events, turnStartSeq, naturalOrdinal, occupants)
+  const parsed = parseCardId(base)
+  return parsed === undefined ? base : formatCardId(parsed.level, parsed.ordinal)
+}
+
+/** Whether two L1 occupants belong to the same slice of one split turn. */
+export function sameLod1SliceOccupant(
+  occupants: readonly Lod1IdOccupant[],
+  cardId: string,
+  turnStartSeq: number,
+  sliceIndex: number,
+): boolean {
+  return occupants.some(occupant =>
+    occupant.cardId === cardId
+    && occupant.turnStartSeq === turnStartSeq
+    && occupant.sliceIndex === sliceIndex)
+}
+
+/**
+ * All official L1 ids already allocated to one turn (across all its slices).
+ * Used to keep split slices on one stable ordinal.
+ */
+export function lod1IdsForTurn(
+  occupants: readonly Lod1IdOccupant[],
+  turnStartSeq: number,
+): readonly string[] {
+  return [...new Set(occupants
+    .filter(occupant => occupant.turnStartSeq === turnStartSeq)
+    .map(occupant => occupant.cardId))]
 }
 
 /**
@@ -225,10 +277,9 @@ export function allocLod1CardId(
   occupants: readonly Lod1IdOccupant[] = collectLod1IdOccupants(events),
 ): string {
   const otherOrdinals = new Set<number>()
-  const ownIds = new Set<string>()
+  const ownIds = new Set<string>(lod1IdsForTurn(occupants, turnStartSeq))
   for (const occupant of occupants) {
-    if (occupant.turnStartSeq === turnStartSeq) ownIds.add(occupant.cardId)
-    else otherOrdinals.add(occupant.ordinal)
+    if (occupant.turnStartSeq !== turnStartSeq) otherOrdinals.add(occupant.ordinal)
   }
   const naturalCardId = formatCardId(1, naturalOrdinal)
   if (!otherOrdinals.has(naturalOrdinal)) {

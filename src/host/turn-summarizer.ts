@@ -14,9 +14,9 @@ import type { Session, SessionEvent, SessionMessageProjection } from '@deepseek-
 import { foldSurface } from '@deepseek-ai/dsh-session-store'
 import { normalizeSourceSpans, ownFoldSourceOf, planFoldSpan, surfaceNodeBelongsToTurn } from '../core/spans.js'
 import { indexTurns, lod1CardIdForTurn, turnOpenAt } from '../core/turn-index.js'
-import { rawEventText, renderLod1Card } from '../core/lod1.js'
+import { planClosedTurnSlices } from '../core/closed-turn-slices.js'
+import { wireEventText, renderLod1Card } from '../core/lod1.js'
 import { estimateTokens } from '../core/tokens.js'
-import type { TokenCalibrator } from '../core/token-calibrator.js'
 import { PERIODIC_REMINDER_KINDS } from '../core/transcript.js'
 import {
   DEFAULT_NON_BODY_SUMMARY_THRESHOLD,
@@ -96,8 +96,6 @@ export interface TurnSummarizerOptions {
   readonly configHash: string
   readonly logger?: GuardLogger
   readonly getProjections?: () => readonly SessionMessageProjection[]
-  /** Current route calibration shared with the orchestrator's P0 accounting. */
-  readonly getCalibrator?: (session: Session) => Pick<TokenCalibrator, 'priceText'> | undefined
   readonly thresholdTokens?: number
   /** LOD0 original-text pre-bake line (default 150_000) used by step/end segment detection. */
   readonly lod0PrebakeTokens?: number
@@ -327,7 +325,7 @@ function countOpenTurnUnfoldedRawTokens(
     if (event === undefined) continue
     // Interim segment cards are already folded; only unfolded raw nodes count.
     if (ownFoldSourceOf(event) !== undefined) continue
-    tokens += priceText(rawEventText(event))
+    tokens += priceText(wireEventText(event))
   }
   return tokens
 }
@@ -374,7 +372,6 @@ export class TurnSummarizer implements Lod1BrickSource {
   private readonly configHash: string
   private readonly logger: GuardLogger
   private readonly getProjections: (() => readonly SessionMessageProjection[]) | undefined
-  private readonly getCalibrator: ((session: Session) => Pick<TokenCalibrator, 'priceText'> | undefined) | undefined
   private readonly thresholdTokens: number
   private readonly lod0PrebakeTokens: number
   private readonly getRules: ((session: Session) => SolverRules | undefined) | undefined
@@ -406,7 +403,6 @@ export class TurnSummarizer implements Lod1BrickSource {
     this.configHash = options.configHash
     this.logger = options.logger ?? console
     this.getProjections = options.getProjections
-    this.getCalibrator = options.getCalibrator
     this.thresholdTokens = options.thresholdTokens ?? DEFAULT_NON_BODY_SUMMARY_THRESHOLD
     this.lod0PrebakeTokens = options.lod0PrebakeTokens ?? DEFAULT_SOLVER_RULES.lod0PrebakeTokens
     this.getRules = options.getRules
@@ -681,7 +677,10 @@ export class TurnSummarizer implements Lod1BrickSource {
   ): void {
     const summaries = restoredTurnSummaries(events)
     for (const record of restoredLod1Bricks(events, scope)) {
-      const key = turnKey(record.turnStartSeq, record.turnEndSeq)
+      const key = record.sliceIndex === undefined
+        ? turnKey(record.turnStartSeq, record.turnEndSeq)
+        : turnKey(record.turnStartSeq, record.turnEndSeq) + ':' + String(record.sliceIndex)
+      const summaryKey = turnKey(record.turnStartSeq, record.turnEndSeq)
       let brick = state.bricks.get(key)
       if (brick === undefined) {
         const completed = turnEndCompletedAt(events, record.turnEndSeq)
@@ -702,7 +701,7 @@ export class TurnSummarizer implements Lod1BrickSource {
         brick.record = record
         brick.status = 'ready'
       }
-      const summary = summaries.get(key)
+      const summary = summaries.get(summaryKey)
       if (summary !== undefined && brick.summaryRecord === undefined) {
         brick.status = 'ready'
         brick.summaryMarkdown = summary.summaryMarkdown
@@ -868,8 +867,10 @@ export class TurnSummarizer implements Lod1BrickSource {
     const surfaceNodes = turnSurfaceNodes(events, surface.nodes.map(Number), open.startSeq)
     const userSeq = findTurnUserSeq(events, open.startSeq, endSeq)
     if (userSeq === undefined) return
-    const calibrator = this.getCalibrator?.(session)
-    const priceText = calibrator === undefined ? estimateTokens : (text: string): number => calibrator.priceText(text)
+    // Surface pricing without the calibration factor: the P0 trigger counts
+    // the open turn's actual surface text, so a drifted k can never move the
+    // prebake line. The calibrator stays for emergency/diagnostic use only.
+    const priceText: (text: string) => number = estimateTokens
     // Rule B: only this open turn's own unfolded raw volume may trigger an
     // interim segment. Older closed turns never lend their tokens here.
     if (countOpenTurnUnfoldedRawTokens(events, surfaceNodes, open.startSeq, priceText) < this.lod0PrebakeTokensFor(session)) return
@@ -897,7 +898,7 @@ export class TurnSummarizer implements Lod1BrickSource {
       const nodeSeq = surfaceNodes[index] as number
       const nodeEvent = events[nodeSeq]
       if (nodeEvent === undefined || ownFoldSourceOf(nodeEvent) !== undefined) continue
-      candidateRawTokens += priceText(rawEventText(nodeEvent))
+      candidateRawTokens += priceText(wireEventText(nodeEvent))
     }
     // A tiny leftover after the previous segment is never sliced again.
     if (candidateRawTokens < this.minSegmentRawTokens) return
@@ -1013,9 +1014,73 @@ export class TurnSummarizer implements Lod1BrickSource {
       // mid-turn, but they belong to earlier turns and stay out of this card.
       const surfaceNodes = turnSurfaceNodes(events, surface.nodes.map(Number), range.startSeq, range.endSeq)
       if (surfaceNodes.length === 0) return
-      const plan = planFoldSpan({ events, surfaceNodes }, 0, surfaceNodes.length - 1)
       const cardId = lod1CardIdForTurn(events, range.startSeq)
       if (cardId === undefined) throw new Error('turn closure has no canonical natural ordinal')
+      const allSurfaceNodes = surface.nodes.map(Number)
+      const nodeTokens = allSurfaceNodes.map(seq =>
+        estimateTokens(wireEventText(events[seq] as SessionEvent)))
+      const startIndex = allSurfaceNodes.indexOf(surfaceNodes[0] as number)
+      const endIndex = allSurfaceNodes.indexOf(surfaceNodes[surfaceNodes.length - 1] as number)
+      const slices = planClosedTurnSlices({
+        events,
+        surfaceNodes: allSurfaceNodes,
+        nodeTokens,
+        startIndex,
+        endIndex,
+        p0Tokens: this.lod0PrebakeTokensFor(session),
+      })
+      if (slices.length > 1) {
+        // Oversized closed turn: persist one canonical brick per P0-sized slice.
+        // Each slice is causally aligned and shares the turn's natural L1 id so
+        // ctx_recall(id) can expand to the union of all slice spans.
+        for (let sliceIndex = 0; sliceIndex < slices.length; sliceIndex += 1) {
+          const slice = slices[sliceIndex] as (typeof slices)[number]
+          const plan = planFoldSpan({ events, surfaceNodes: allSurfaceNodes }, slice.startIndex, slice.endIndex)
+          if (plan.startIndex !== slice.startIndex || plan.endIndex !== slice.endIndex) continue
+          const card = renderLod1Card({
+            events,
+            plan,
+            configHash: this.configHash,
+            cardId,
+            ...(session.header?.cwd === undefined ? {} : { cwd: session.header.cwd }),
+          })
+          const record: Lod1BrickRecord = {
+            schemaVersion: 1,
+            turnStartSeq: range.startSeq,
+            turnEndSeq: range.endSeq,
+            lastAssistantSeq: lastAssistantSeq(events, range.startSeq, range.endSeq),
+            nonBodyTokens: slice.wireTokens,
+            cardTokens: card.source.cardTokens,
+            rawTokens: card.source.rawTokens,
+            needsTurnSummary: false,
+            turnSummaryStatus: 'not-needed',
+            contentHash: sha256Text(card.text),
+            text: card.text,
+            sourceSpans: normalizeSourceSpans(card.source.sourceSpans).map(span => [span[0], span[1]] as [number, number]),
+            configHash: this.configHash,
+            cardId,
+            sliceIndex: sliceIndex + 1,
+            sliceCount: slices.length,
+            mediaRefs: card.source.mediaRefs ?? [],
+            skills: card.source.skills ?? [],
+            files: card.source.files ?? [],
+          }
+          try {
+            await safeAppendLodRecord(session, LOD1_BRICK_RECORD_TYPE, record, this.appendRecord)
+          } catch (error: unknown) {
+            this.warn('could not persist LOD1 slice brick ' + String(range.startSeq) + '..' + String(range.endSeq)
+              + ' #' + String(sliceIndex + 1) + ': ' + errorMessage(error))
+          }
+          if (this.disposed) return
+          const sliceKey = key + ':' + String(sliceIndex + 1)
+          state.bricks.set(sliceKey, { record, status: 'not-needed' })
+        }
+        this.markEndHandled(sessionId, endSeq)
+        return
+      }
+      const plan = slices[0] === undefined
+        ? planFoldSpan({ events, surfaceNodes }, 0, surfaceNodes.length - 1)
+        : planFoldSpan({ events, surfaceNodes: allSurfaceNodes }, slices[0].startIndex, slices[0].endIndex)
       const card = renderLod1Card({
         events,
         plan,
@@ -1311,7 +1376,9 @@ export class TurnSummarizer implements Lod1BrickSource {
         : view)
     }
     return views.sort((a, b) =>
-      a.record.turnStartSeq - b.record.turnStartSeq || a.record.turnEndSeq - b.record.turnEndSeq)
+      a.record.turnStartSeq - b.record.turnStartSeq
+      || a.record.turnEndSeq - b.record.turnEndSeq
+      || (a.record.sliceIndex ?? 0) - (b.record.sliceIndex ?? 0))
   }
 
   listReadySegments(session: Session, events: readonly SessionEvent[]): readonly Lod1SegmentReplacement[] {

@@ -407,7 +407,15 @@ describe('Orchestrator', () => {
     const once = await managedSession('orchestrator-heat-once')
     once.session.append('turn/start', { turn: 1 })
     const oneUser = appendUserMessage(once.session, 'task recall once')
-    appendAssistantMessage(once.session, [reasoningBlock('R'.repeat(4000)), textBlock('working')])
+    // Wire pricing excludes reasoning, and the mechanical card summarizes
+    // content, so profitability needs wire-heavy/card-light material: a large
+    // tool result (excerpted in the card) provides exactly that asymmetry.
+    const onceCallId = 'call-once'
+    appendAssistantMessage(once.session, [
+      reasoningBlock('R'.repeat(4000)),
+      { type: 'tool-call', id: onceCallId, name: 'pwsh', arguments: JSON.stringify({ description: 'run', command: 'run.exe' }) } as any,
+    ])
+    appendToolResult(once.session, onceCallId, 'OUTPUT ' + 'X'.repeat(40000))
     appendAssistantMessage(once.session, 'done')
     const oneHarness = createHarness()
     const oneOrchestrator = makeOrchestrator(oneHarness.ctx, once.guard)
@@ -749,8 +757,8 @@ describe('Orchestrator', () => {
     }
   })
 
-  it('prices artifact cardTokens through route k for selection but persists the baseline count', async () => {
-    const { session, guard } = await managedSession('orchestrator-calibrated-artifact')
+  it('prices artifact cardTokens at baseline counts without route k', async () => {
+    const { session, guard } = await managedSession('orchestrator-surface-pricing-artifact')
     const harness = createHarness()
     let bricks: LodArtifact[] = []
     const orchestrator = makeOrchestrator(harness.ctx, guard, {
@@ -773,24 +781,26 @@ describe('Orchestrator', () => {
     session.append('turn/start', { turn: 2 })
     const base = fold.source.cardTokens
 
-    // 1.25x baseline looks cheaper than the 2x-calibrated current card when
-    // unpriced, but costs 2.5x after applying k and must be rejected.
+    // Surface pricing ignores k entirely: selection compares the artifact's
+    // recorded cardTokens with the replaced card's recorded size. An oversized
+    // artifact (1.5x) is unprofitable and must be rejected even with k=2
+    // active; an undersized one (0.75x) is profitable.
     bricks = [{
-      id: 'looks-profitable-uncalibrated',
+      id: 'unprofitable-oversized',
       level: 2,
-      text: '<lod2>too expensive after calibration</lod2>',
-      cardTokens: Math.ceil(base * 1.25),
+      text: '<lod2>too big</lod2>',
+      cardTokens: Math.ceil(base * 1.5),
       sourceSpans: fold.source.sourceSpans,
       parentFoldSeqs: [Number(fold.seq)],
     }]
     await harness.preStep(session)
     expect((await session.readEvents()).some((event: any) => event.data?.source?.kind === 'ctxlod-lod2')).toBe(false)
 
-    const goodBaseline = Math.max(1, Math.floor(base * 0.25))
+    const goodBaseline = Math.max(1, Math.floor(base * 0.75))
     bricks = [{
-      id: 'calibrated-profitable',
+      id: 'profitable-at-baseline',
       level: 2,
-      text: '<lod2>calibrated brick</lod2>',
+      text: '<lod2>baseline brick</lod2>',
       cardTokens: goodBaseline,
       sourceSpans: fold.source.sourceSpans,
       parentFoldSeqs: [Number(fold.seq)],
@@ -799,9 +809,8 @@ describe('Orchestrator', () => {
     const events: any[] = await session.readEvents()
     const lod2 = events.find((event: any) => event.data?.source?.kind === 'ctxlod-lod2')
     expect(lod2).toBeDefined()
-    // Persisted source keeps the baseline count, not the k=2 priced view.
+    // Persisted source keeps the baseline count; calibration never touched it.
     expect(lod2.data.source.cardTokens).toBe(goodBaseline)
-    expect(lod2.data.source.cardTokens).not.toBe(calibrator!.priceMeasured(goodBaseline))
     orchestrator.dispose()
   })
 
@@ -971,12 +980,15 @@ describe('Orchestrator', () => {
     appendRichTurn(session, 1, 4000)
     appendRichTurn(session, 2, 4000)
     appendRichTurn(session, 3, 4000)
-    session.append('turn/start', { turn: 4 })
+    appendRichTurn(session, 4, 4000)
+    appendRichTurn(session, 5, 4000)
+    session.append('turn/start', { turn: 6 })
     const harness = createHarness(10_000_000)
     const orchestrator = makeOrchestrator(harness.ctx, guard, {
-      // Each rich turn is 2275 tokens. After one replacement 4550 >= 4000, so
-      // a second replacement happens; 2275 < 4000 then stops the loop even
-      // though a third ready L1 brick exists.
+      // Wire pricing drops the assistant reasoning blocks, so each rich turn is
+      // ~1175 tokens. After one replacement 4*1175 = 4700 >= 4000, so a second
+      // replacement happens; 3*1175 = 3525 < 4000 then stops the loop even
+      // though further ready L1 bricks exist.
       solverRules: { ...RULES, lod0PrebakeTokens: 2000, lod0ReplaceTokens: 4000 },
     })
     orchestrator.attach(harness.ctx)
@@ -989,8 +1001,8 @@ describe('Orchestrator', () => {
     const afterSecond: any[] = await session.readEvents()
     expect(afterSecond.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')).toHaveLength(2)
     // New raw pushes the remaining above M0 again: the next replacement resumes.
-    appendRichTurn(session, 4, 4000)
-    session.append('turn/start', { turn: 5 })
+    appendRichTurn(session, 6, 4000)
+    session.append('turn/start', { turn: 7 })
     await harness.preStep(session)
     const afterThird: any[] = await session.readEvents()
     const foldsAfterThird = afterThird.filter((event: any) => event.data?.source?.kind === 'ctxlod-lod1')

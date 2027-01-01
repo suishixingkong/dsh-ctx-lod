@@ -27,7 +27,7 @@ import {
   planFoldSpan,
   surfaceNodeBelongsToTurn,
 } from '../core/spans.js'
-import { renderLod1Card, rawEventText } from '../core/lod1.js'
+import { renderLod1Card, wireEventText } from '../core/lod1.js'
 import { buildLod1CardIdContext, lod1CardIdForTurn } from '../core/turn-index.js'
 import {
   coalesceLogicalTurnBlocks,
@@ -43,7 +43,7 @@ import {
   type SolverLod1Brick,
   type SolverRules,
 } from '../core/solver.js'
-import { weightedTokens } from '../core/tokens.js'
+import { estimateTokens, weightedTokens } from '../core/tokens.js'
 import {
   TokenCalibrator,
   type CalibratorTelemetry,
@@ -492,7 +492,6 @@ interface BuildBlocksInput {
   readonly events: readonly SessionEvent[]
   readonly surfaceNodes: readonly number[]
   readonly nodeTokens: readonly number[]
-  readonly calibrator: TokenCalibrator
   readonly turnIndex: TurnIndex
   readonly heatHits: readonly RecallHeat[]
 }
@@ -510,7 +509,7 @@ function zoomHeatFor(
 }
 
 function buildBlocks(input: BuildBlocksInput): SolverBlock[] {
-  const { events, surfaceNodes, nodeTokens, calibrator, turnIndex, heatHits } = input
+  const { events, surfaceNodes, nodeTokens, turnIndex, heatHits } = input
   const blocks: SolverBlock[] = []
   let index = 0
   while (index < surfaceNodes.length) {
@@ -534,7 +533,7 @@ function buildBlocks(input: BuildBlocksInput): SolverBlock[] {
           level: 1,
           interim: true,
           currentTokens: nodeTokens[index] ?? 0,
-          rawTokens: calibrator.priceMeasured(own.rawTokens),
+          rawTokens: own.rawTokens,
           sourceSpans: spans,
           protected: intersects(spans, turnIndex.protectedRanges),
           zoomHeat: zoomHeatFor({ sourceSpans: spans, foldSeq: seq }, heatHits),
@@ -555,7 +554,7 @@ function buildBlocks(input: BuildBlocksInput): SolverBlock[] {
           kind: 'artifact',
           level,
           currentTokens: nodeTokens[index] ?? 0,
-          rawTokens: calibrator.priceMeasured(own.rawTokens),
+          rawTokens: own.rawTokens,
           sourceSpans: spans,
           protected: intersects(spans, turnIndex.protectedRanges),
           zoomHeat: zoomHeatFor({ sourceSpans: spans, foldSeq: seq }, heatHits),
@@ -659,6 +658,87 @@ function buildBlocks(input: BuildBlocksInput): SolverBlock[] {
     index = endIndex + 1
   }
   return blocks
+}
+
+/**
+ * Split an unsplit closed turn's raw-turn blocks into per-slice blocks when the
+ * turn was sliced at closure (its bricks carry sliceIndex/sliceCount). Each
+ * sub-block keeps the slice's exact sourceSpans so `brickFor` pairs it with the
+ * matching slice brick and the solver can release one ~P0 slice per pre-step.
+ * Interim turns are already handled by coalescing and are left untouched.
+ */
+function splitBlocksBySliceBricks(
+  blocks: readonly SolverBlock[],
+  bricks: readonly import('../core/solver.js').SolverLod1Brick[],
+  surfaceNodes: readonly number[],
+  nodeTokens: readonly number[],
+): SolverBlock[] {
+  const sliceBricksByTurn = new Map<number, import('../core/solver.js').SolverLod1Brick[]>()
+  for (const brick of bricks) {
+    if (brick.sliceIndex === undefined || brick.sliceCount === undefined) continue
+    const list = sliceBricksByTurn.get(brick.turnStartSeq) ?? []
+    list.push(brick)
+    sliceBricksByTurn.set(brick.turnStartSeq, list)
+  }
+  if (sliceBricksByTurn.size === 0) return [...blocks]
+
+  const result: SolverBlock[] = []
+  for (const block of blocks) {
+    if (block.kind !== 'raw-turn' || block.level !== 0 || block.turnStartSeq === undefined
+      || block.containsInterim === true) {
+      result.push(block)
+      continue
+    }
+    const slices = sliceBricksByTurn.get(block.turnStartSeq)
+    if (slices === undefined || slices.length <= 1) {
+      result.push(block)
+      continue
+    }
+    slices.sort((a, b) => (a.sliceIndex ?? 0) - (b.sliceIndex ?? 0))
+    // Map each surface node seq to its slice ordinal by span containment, and
+    // remember the slice brick's own (contiguous) sourceSpans so each sub-block
+    // carries the SAME spans the slice brick does — `brickFor` matches on exact
+    // spans, and the raw block skips opaque nodes (headers) the brick does not.
+    const sliceOfSeq = new Map<number, number>()
+    const brickBySlice = new Map<number, import('../core/solver.js').SolverLod1Brick>()
+    for (const brick of slices) {
+      brickBySlice.set(brick.sliceIndex as number, brick)
+      const spans = normalizeSourceSpans(brick.sourceSpans)
+      for (const [start, end] of spans) {
+        for (let seq = start; seq <= end; seq += 1) {
+          if (!sliceOfSeq.has(seq)) sliceOfSeq.set(seq, brick.sliceIndex as number)
+        }
+      }
+    }
+    // Walk the block's node range and emit one sub-block per contiguous slice.
+    let cursor = block.startIndex
+    while (cursor <= block.endIndex) {
+      const seq = surfaceNodes[cursor] as number
+      const sliceIndex = sliceOfSeq.get(seq)
+      if (sliceIndex === undefined) { cursor += 1; continue }
+      let end = cursor
+      while (end + 1 <= block.endIndex) {
+        const nextSeq = surfaceNodes[end + 1] as number
+        if (sliceOfSeq.get(nextSeq) !== sliceIndex) break
+        end += 1
+      }
+      let subTokens = 0
+      for (let i = cursor; i <= end; i += 1) subTokens += nodeTokens[i] ?? 0
+      const brick = brickBySlice.get(sliceIndex)
+      result.push({
+        ...block,
+        id: block.id + ':slice' + String(sliceIndex),
+        startIndex: cursor,
+        endIndex: end,
+        currentTokens: subTokens,
+        rawTokens: subTokens,
+        // Reuse the slice brick's own contiguous spans so brickFor matches.
+        sourceSpans: brick === undefined ? normalizeSourceSpans(surfaceNodes.slice(cursor, end + 1).map(s => [s, s] as Span)) : normalizeSourceSpans(brick.sourceSpans),
+      })
+      cursor = end + 1
+    }
+  }
+  return result
 }
 
 export class Orchestrator {
@@ -998,15 +1078,14 @@ export class Orchestrator {
       || currentSurface.some((seq, index) => seq !== surfaceNodes[index])) {
       throw new FoldConflictError('surface changed while reading a pre-step settlement snapshot')
     }
-    const calibrator = state.calibrator
     const nodeTokens: number[] = []
     for (const seq of surfaceNodes) {
       const event = events[seq]
       if (event === undefined) throw new Error('orchestrator: surface node seq ' + String(seq) + ' is missing')
       const own = ownFoldSourceOf(event)
       nodeTokens.push(own === undefined
-        ? calibrator.priceText(rawEventText(event))
-        : calibrator.priceMeasured(own.cardTokens))
+        ? estimateTokens(wireEventText(event))
+        : own.cardTokens)
     }
 
     const turnIndex = readTurnIndex(
@@ -1020,14 +1099,34 @@ export class Orchestrator {
       events,
       surfaceNodes,
       nodeTokens,
-      calibrator,
       turnIndex,
       heatHits: state.heatHits,
     })
+    // Slice bricks (sliceIndex/sliceCount) split an oversized closed turn into
+    // per-P0 fold units. Split the raw-turn blocks to match before coalescing,
+    // so the solver pairs each slice brick with its exact span.
+    const sliceBricks = brickViews
+      .filter(view => view.record.sliceIndex !== undefined && view.record.sliceCount !== undefined)
+      .map(view => ({
+        turnStartSeq: view.record.turnStartSeq,
+        turnEndSeq: view.record.turnEndSeq,
+        sourceSpans: normalizeSourceSpans(view.record.sourceSpans),
+        sliceIndex: view.record.sliceIndex,
+        sliceCount: view.record.sliceCount,
+        cardTokens: view.effectiveCardTokens,
+        rawTokens: view.record.rawTokens,
+        sourceCardTokens: view.effectiveCardTokens,
+        sourceRawTokens: view.record.rawTokens,
+        text: view.effectiveText,
+        hasTurnSummary: view.hasTurnSummary,
+        turnSummaryStatus: view.status,
+        cardId: lod1CardIdForTurn(events, view.record.turnStartSeq, buildLod1CardIdContext(events)) ?? view.record.cardId,
+      }))
+    const slicedRawBlocks = splitBlocksBySliceBricks(rawBlocks, sliceBricks, surfaceNodes, nodeTokens)
     // Solver input must keep the pre-coalescing interim blocks: they add LOD1
     // replace pressure but must never be selected as L2 parent cards. The
     // coalesced view below remains the model-visible/projection view.
-    const solverBlocks = rawBlocks.map(block => ({
+    const solverBlocks = slicedRawBlocks.map(block => ({
       ...block,
       zoomHeat: zoomHeatFor(block, state.heatHits),
     }))
@@ -1076,8 +1175,8 @@ export class Orchestrator {
         ...(session.header?.cwd === undefined ? {} : { cwd: session.header.cwd }),
       })
       return {
-        cardTokens: calibrator.priceMeasured(card.source.cardTokens),
-        rawTokens: calibrator.priceMeasured(card.source.rawTokens),
+        cardTokens: card.source.cardTokens,
+        rawTokens: card.source.rawTokens,
       }
     }
     const originalsById = new Map<string, LodArtifact>()
@@ -1092,7 +1191,7 @@ export class Orchestrator {
       if (typeof artifact.id !== 'string' || artifact.id.length === 0 || originalsById.has(artifact.id)) continue
       if (!finiteNonNegative(artifact.cardTokens)) continue
       originalsById.set(artifact.id, artifact)
-      solverArtifacts.push({ ...artifact, cardTokens: calibrator.priceMeasured(artifact.cardTokens) })
+      solverArtifacts.push({ ...artifact })
     }
     const lod1IdContext = this.brickSource === undefined ? undefined : buildLod1CardIdContext(events)
     const solverBricks: SolverLod1Brick[] | undefined = this.brickSource === undefined
@@ -1101,8 +1200,8 @@ export class Orchestrator {
           turnStartSeq: view.record.turnStartSeq,
           turnEndSeq: view.record.turnEndSeq,
           sourceSpans: normalizeSourceSpans(view.record.sourceSpans),
-          cardTokens: calibrator.priceMeasured(view.effectiveCardTokens),
-          rawTokens: calibrator.priceMeasured(view.record.rawTokens),
+          cardTokens: view.effectiveCardTokens,
+          rawTokens: view.record.rawTokens,
           sourceCardTokens: view.effectiveCardTokens,
           sourceRawTokens: view.record.rawTokens,
           text: view.effectiveText,
@@ -1110,6 +1209,8 @@ export class Orchestrator {
           turnSummaryStatus: view.status,
           // Ids are born with the turn, never allocated from commit order.
           cardId: lod1CardIdForTurn(events, view.record.turnStartSeq, lod1IdContext) ?? view.record.cardId,
+          ...(view.record.sliceIndex === undefined ? {} : { sliceIndex: view.record.sliceIndex }),
+          ...(view.record.sliceCount === undefined ? {} : { sliceCount: view.record.sliceCount }),
           ...(view.record.mediaRefs === undefined ? {} : { mediaRefs: view.record.mediaRefs }),
           ...(view.record.skills === undefined ? {} : { skills: view.record.skills }),
           ...(view.record.files === undefined ? {} : { files: view.record.files }),
