@@ -11,6 +11,7 @@ import {
   assertCompactionAutoDisabled,
   computeConfigHash,
   createOverflowBridge,
+  createOverflowFinishBridge,
 } from './guard.js'
 import { createRecallTool } from './recall.js'
 import { Orchestrator } from './orchestrator.js'
@@ -404,7 +405,15 @@ export function apply(ctx: Context, rawConfig: Config = {}): void {
       }
       throw error
     }
-    compactionCtx.on('agent/request-error', createOverflowBridge(compaction, ctx.logger))
+    const bridge = createOverflowBridge(compaction, ctx.logger)
+    // 0.3.0-rc.2..rc.3 emit agent/request-error; 0.3.0-rc.4+ emit
+    // agent/request-finish with reason.failure. Listen to both so one runtime
+    // bridge covers old and new harness versions without double compaction.
+    compactionCtx.on('agent/request-error', bridge)
+    compactionCtx.on(
+      'agent/request-finish' as Parameters<typeof compactionCtx.on>[0],
+      createOverflowFinishBridge(compaction, bridge) as never,
+    )
   })
 
   // Optional rc4 Host integration: publish a read-only view of the current

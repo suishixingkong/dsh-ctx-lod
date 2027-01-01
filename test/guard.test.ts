@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ARTIFACT_RECORD_TYPE,
   CompactionConflictError,
@@ -7,6 +7,7 @@ import {
   canonicalJson,
   computeConfigHash,
   createOverflowBridge,
+  createOverflowFinishBridge,
   findStateRecord,
   hasConversationHistory,
   safeAppendLodRecord,
@@ -418,5 +419,39 @@ describe('native compaction ownership and overflow bridge', () => {
     expect(result).toBeUndefined()
     expect(nextCalls).toBe(1)
     expect(logger.warnings.join('\n')).toContain('summary exploded')
+  })
+
+  it('maps the 0.4 request-finish waterfall payload onto the overflow bridge', async () => {
+    const session = new FakeSession('finish-bridge', [userEvent(0, 'long')])
+    const compactor: any = {
+      async compactIfNeeded(_agent: any, trigger: string, _signal: AbortSignal) {
+        expect(trigger).toBe('context-overflow')
+        session.surface.replaceGeneration += 1
+        return { ok: true }
+      },
+    }
+    const bridge = createOverflowFinishBridge(compactor, createOverflowBridge(compactor, quietLogger()))
+    const agent = { session } as any
+    const signal = new AbortController().signal
+    const beforeResend = vi.fn(async () => {})
+    const next = vi.fn(async () => ({ kind: 'retry' as const, beforeResend }))
+
+    const ok = await bridge({
+      agent,
+      reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } },
+      signal,
+    } as any, next)
+    expect(ok).toEqual({ kind: 'retry' })
+    expect(next).not.toHaveBeenCalled()
+    expect(session.surface.replaceGeneration).toBe(1)
+
+    const nonError = await bridge({
+      agent,
+      reason: { kind: 'stop' },
+      signal,
+    } as any, next)
+    expect(nonError).toEqual({ kind: 'retry', beforeResend })
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(session.surface.replaceGeneration).toBe(1)
   })
 })

@@ -552,7 +552,7 @@ export interface RecallArgs {
   errorsOnly?: boolean
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     [kind: `ctxlod-lod${number}`]: LodFoldSource
     'ctxlod-segment': LodSegmentSource

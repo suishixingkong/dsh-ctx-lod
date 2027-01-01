@@ -110,7 +110,7 @@ function createPluginContext(
 describe('Cordis host entry', () => {
   it('declares the DSH engine range and a bundle patch that disables native auto compaction', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-    expect(pkg.engines.dsh).toBe('^0.3.0-rc.2')
+    expect(pkg.engines.dsh).toBe('>=0.3.0-rc.2 <0.5.0')
     expect(pkg.dsh.bundle.patch).toBe('./cordis.patch.yml')
     expect(pkg.files).toContain('templates')
     const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
@@ -415,11 +415,12 @@ describe('Cordis host entry', () => {
     expect(tools).toEqual([])
   })
 
-  it('accepts auto:false and installs the single overflow listener', () => {
+  it('accepts auto:false and installs the legacy and current overflow listeners', () => {
     const { ctx, tools, compListeners } = createPluginContext({ config: { auto: false } })
     apply(ctx, {})
     expect(tools.map(tool => tool.name)).toEqual(['ctx_recall'])
     expect(compListeners.get('agent/request-error')).toHaveLength(1)
+    expect(compListeners.get('agent/request-finish')).toHaveLength(1)
     ctx.dispose()
   })
 

@@ -285,11 +285,50 @@ export interface OverflowCompactor {
 }
 
 type RequestErrorAction = { kind: 'retry' } | undefined
+type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> | void } | undefined
 
 export type OverflowBridgeListener = (
   payload: { agent: Agent; failure: { code: string }; signal: AbortSignal },
   next: () => Promise<RequestErrorAction>,
 ) => Promise<RequestErrorAction>
+
+/**
+ * DSH 0.3.0-rc.4 replaced `agent/request-error` with the waterfall
+ * `agent/request-finish`: the failure now lives in `reason.failure` and only
+ * `error`/`aborted` reasons are failures. Adapters that supply `beforeResend`
+ * (used by native compaction to commit before the retry) are honored too.
+ */
+export type OverflowFinishListener = (
+  payload: {
+    agent: Agent
+    reason?: { kind?: string; failure?: { code?: string } }
+    failure?: { code?: string }
+    signal: AbortSignal
+  },
+  next: () => Promise<RequestFinishAction>,
+) => Promise<RequestFinishAction>
+
+export function createOverflowFinishBridge(
+  compaction: OverflowCompactor,
+  listener: OverflowBridgeListener,
+): OverflowFinishListener {
+  return async (payload, next) => {
+    const reason = payload.reason
+    if (reason !== undefined && reason.kind !== 'error' && reason.kind !== 'aborted') {
+      return next()
+    }
+    const failure = reason?.failure ?? payload.failure
+    if (failure?.code === undefined) return next()
+    return listener(
+      { agent: payload.agent, failure: { code: failure.code }, signal: payload.signal },
+      async () => {
+        const action = await next()
+        if (action === undefined) return undefined
+        return { kind: 'retry', ...(action.beforeResend === undefined ? {} : { beforeResend: action.beforeResend }) }
+      },
+    )
+  }
+}
 
 /**
  * Single-flight provider-confirmed overflow bridge. It never reacts to normal
