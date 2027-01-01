@@ -171,6 +171,19 @@ describe('SPEC v3 per-layer independent-quota solver', () => {
     expect(below.actions).toEqual([])
   })
 
+  it('picks the prefix closest to the P0 budget instead of always overshooting P0', () => {
+    const blocks = makeBlocks([
+      { kind: 'raw-turn', tokens: 500, turnStartSeq: 1, turnEndSeq: 3 },
+      { kind: 'raw-turn', tokens: 400, turnStartSeq: 4, turnEndSeq: 6 },
+      { kind: 'raw-turn', tokens: 600, turnStartSeq: 7, turnEndSeq: 9 },
+      { kind: 'raw-turn', tokens: 600, turnStartSeq: 10, turnEndSeq: 12 },
+    ])
+    const decision = run(blocks, { measure: () => ({ cardTokens: 40, rawTokens: 500 }) })
+    // Prefix sums: 500, 900, 1500, 2100. P0=1000 → 900 is closer than 1500,
+    // so the batch stops before the 600-token turn instead of overshooting.
+    expect(decision.actions.map(action => [action.startIndex, action.endIndex])).toEqual([[0, 0], [1, 1]])
+  })
+
   it('defers a pending heavy-turn brick at M0 and only bypasses it at the 85% emergency ceiling', () => {
     const blocks = makeBlocks([
       { kind: 'raw-turn', tokens: 1000, turnStartSeq: 1, turnEndSeq: 5 },

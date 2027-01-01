@@ -874,6 +874,7 @@ function evaluateLevel0(
   const neededNetRemoval = totalTokens - emergencyCeilingTokens
   let netRemoved = 0
   let accumulated = 0
+  let lastActionTokens = 0
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index] as SolverBlock
     if (block.kind !== 'raw-turn' || block.level !== 0 || isPinned(block)) continue
@@ -907,11 +908,24 @@ function evaluateLevel0(
     }
     pushRawAction(block, replacementTokens, rawTokens, brick)
     accumulated += current
+    lastActionTokens = current
     netRemoved += current - replacementTokens
     if (emergencyOnly) {
       if (netRemoved >= neededNetRemoval) break
     } else if (accumulated >= rules.lod0PrebakeTokens) {
       break
+    }
+  }
+  // The batch budget is "about P0", not "at least P0": once the first prefix
+  // crosses P0, keep the previous prefix instead when it is strictly closer
+  // to the P0 budget (the final turn may otherwise overshoot by nearly a full
+  // turn). Never drop the only action, and prefer crossing P0 on an exact tie.
+  if (!emergencyOnly && actions.length >= 2 && accumulated > rules.lod0PrebakeTokens) {
+    const previous = accumulated - lastActionTokens
+    if (previous > 0
+      && rules.lod0PrebakeTokens - previous < accumulated - rules.lod0PrebakeTokens) {
+      actions.pop()
+      accumulated = previous
     }
   }
 }
