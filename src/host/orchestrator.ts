@@ -73,7 +73,7 @@ import {
   type SessionGuard,
 } from './guard.js'
 import { restoredLodArtifacts, type BakerTrigger } from './baker.js'
-import type { Lod1BrickSource, Lod1SegmentReplacement } from './turn-summarizer.js'
+import type { Lod1BrickSource, Lod1SegmentReplacement, PendingTurnGroup } from './turn-summarizer.js'
 import { registerBackgroundTaskProvider } from './task-registry.js'
 
 const RAW_SURFACE_TYPES: ReadonlySet<string> = new Set([
@@ -741,6 +741,109 @@ function splitBlocksBySliceBricks(
   return result
 }
 
+/**
+ * Merge consecutive raw-turn blocks for batched LOD1 archiving.
+ *
+ * A batch brick spanning several closed turns replaces the run of raw-turn
+ * blocks it covers with one block carrying the brick's exact spans so the
+ * solver's `brickFor` pairs it precisely. Closed turns still waiting for a
+ * batched brick coalesce into brick-less blocks so an emergency replacement
+ * folds the whole run instead of churning per-turn micro-cards. Only truly
+ * adjacent raw-turn blocks merge; opaque/system/fold blocks stay barriers.
+ */
+function coalesceBatchBlocks(
+  blocks: readonly SolverBlock[],
+  batchBricks: readonly { turnStartSeq: number; turnEndSeq: number; brick: import('../core/solver.js').SolverLod1Brick }[],
+  pendingGroups: readonly PendingTurnGroup[],
+  surfaceNodes: readonly number[],
+  nodeTokens: readonly number[],
+): SolverBlock[] {
+  if (batchBricks.length === 0 && pendingGroups.length === 0) return [...blocks]
+
+  const batchByStartTurn = new Map<number, { turnStartSeq: number; turnEndSeq: number; brick: import('../core/solver.js').SolverLod1Brick }>()
+  for (const item of batchBricks) batchByStartTurn.set(item.turnStartSeq, item)
+  const pendingByStartTurn = new Map<number, PendingTurnGroup>()
+  for (const group of pendingGroups) pendingByStartTurn.set(group.turnStartSeq, group)
+  // A turn already covered by a batch brick must not also coalesce as pending.
+  for (const item of batchBricks) {
+    for (const group of pendingGroups) {
+      if (group.turnStartSeq > item.turnStartSeq && group.turnEndSeq <= item.turnEndSeq) {
+        pendingByStartTurn.delete(group.turnStartSeq)
+      }
+    }
+  }
+
+  const blockTurnStart = (block: SolverBlock): number | undefined =>
+    block.kind === 'raw-turn' && block.level === 0 ? block.turnStartSeq : undefined
+
+  const result: SolverBlock[] = []
+  let index = 0
+  while (index < blocks.length) {
+    const block = blocks[index] as SolverBlock
+    const turnStartSeq = blockTurnStart(block)
+    const batch = turnStartSeq === undefined ? undefined : batchByStartTurn.get(turnStartSeq)
+    const pending = turnStartSeq === undefined ? undefined : pendingByStartTurn.get(turnStartSeq)
+    if (batch === undefined && pending === undefined) {
+      result.push(block)
+      index += 1
+      continue
+    }
+
+    // Collect the contiguous raw-turn run for this group.
+    const endIndex = batch?.turnEndSeq ?? pending!.turnEndSeq
+    const runStart = index
+    let runEnd = index
+    while (runEnd + 1 < blocks.length) {
+      const next = blocks[runEnd + 1] as SolverBlock
+      const nextTurnStart = blockTurnStart(next)
+      if (nextTurnStart === undefined
+        || nextTurnStart <= (blocks[runEnd] as SolverBlock).turnEndSeq!
+        || nextTurnStart > endIndex) break
+      runEnd += 1
+    }
+    const last = blocks[runEnd] as SolverBlock
+    const aligned = last.turnEndSeq === endIndex
+    if (!aligned) {
+      // Partial overlap: leave the covered blocks untouched rather than
+      // producing a range the brick or group cannot justify.
+      result.push(block)
+      index += 1
+      continue
+    }
+
+    if (batch !== undefined) {
+      result.push({
+        ...block,
+        id: 'batch-turn:' + String(batch.turnStartSeq) + ':' + String(block.startIndex),
+        startIndex: block.startIndex,
+        endIndex: last.endIndex,
+        currentTokens: last.endIndex === block.endIndex
+          ? block.currentTokens
+          : nodeTokens.slice(block.startIndex, last.endIndex + 1).reduce((sum, value) => sum + (value ?? 0), 0),
+        rawTokens: batch.brick.sourceRawTokens,
+        sourceSpans: normalizeSourceSpans(batch.brick.sourceSpans),
+        ...(batch.brick.cardId !== undefined ? { cardId: batch.brick.cardId } : {}),
+      })
+    } else {
+      const group = pending!
+      result.push({
+        ...block,
+        id: 'pending-turns:' + String(group.turnStartSeq) + ':' + String(block.startIndex),
+        startIndex: block.startIndex,
+        endIndex: last.endIndex,
+        currentTokens: last.endIndex === block.endIndex
+          ? block.currentTokens
+          : nodeTokens.slice(block.startIndex, last.endIndex + 1).reduce((sum, value) => sum + (value ?? 0), 0),
+        rawTokens: nodeTokens.slice(block.startIndex, last.endIndex + 1).reduce((sum, value) => sum + (value ?? 0), 0),
+        sourceSpans: normalizeSourceSpans(surfaceNodes.slice(block.startIndex, last.endIndex + 1).map(seq => [seq, seq] as Span)),
+        ...(group.turnEndSeq !== undefined ? { turnEndSeq: group.turnEndSeq } : {}),
+      })
+    }
+    index = runEnd + 1
+  }
+  return result
+}
+
 export class Orchestrator {
   readonly configHash: string
   private readonly ctx: Context
@@ -1123,10 +1226,50 @@ export class Orchestrator {
         cardId: lod1CardIdForTurn(events, view.record.turnStartSeq, buildLod1CardIdContext(events)) ?? view.record.cardId,
       }))
     const slicedRawBlocks = splitBlocksBySliceBricks(rawBlocks, sliceBricks, surfaceNodes, nodeTokens)
+    // Batched-brick coalescing: one multi-turn batch brick replaces a run of
+    // consecutive raw-turn blocks, and closed turns still waiting for a
+    // batched brick coalesce into single brick-less blocks. Both keep the
+    // solver from emitting per-turn micro-cards for small consecutive turns.
+    const batchBricks = (brickViews
+      .filter(view => view.record.sliceIndex === undefined)
+      .map(view => {
+        const turnStartSeq = view.record.turnStartSeq
+        const turnEndSeq = view.record.turnEndSeq
+        const firstTurn = turnIndex.turnRanges.get(turnStartSeq)
+        const lastTurn = turnIndex.turnRanges.get(turnEndSeq)
+        if (firstTurn === undefined || lastTurn === undefined) return undefined
+        if (firstTurn.startSeq === lastTurn.startSeq) return undefined
+        return {
+          turnStartSeq,
+          turnEndSeq,
+          brick: {
+            turnStartSeq,
+            turnEndSeq,
+            sourceSpans: normalizeSourceSpans(view.record.sourceSpans),
+            cardTokens: view.effectiveCardTokens,
+            rawTokens: view.record.rawTokens,
+            sourceCardTokens: view.effectiveCardTokens,
+            sourceRawTokens: view.record.rawTokens,
+            text: view.effectiveText,
+            hasTurnSummary: view.hasTurnSummary,
+            turnSummaryStatus: view.status,
+            cardId: lod1CardIdForTurn(events, turnStartSeq, lod1IdContext) ?? view.record.cardId,
+          } satisfies import('../core/solver.js').SolverLod1Brick,
+        }
+      })
+      .filter(item => item !== undefined)) as { turnStartSeq: number; turnEndSeq: number; brick: import('../core/solver.js').SolverLod1Brick }[]
+    const pendingGroups = this.brickSource?.listPendingTurnGroups?.(session, events) ?? []
+    const coalescedBlocks = coalesceBatchBlocks(
+      slicedRawBlocks,
+      batchBricks,
+      pendingGroups,
+      surfaceNodes,
+      nodeTokens,
+    )
     // Solver input must keep the pre-coalescing interim blocks: they add LOD1
     // replace pressure but must never be selected as L2 parent cards. The
     // coalesced view below remains the model-visible/projection view.
-    const solverBlocks = slicedRawBlocks.map(block => ({
+    const solverBlocks = coalescedBlocks.map(block => ({
       ...block,
       zoomHeat: zoomHeatFor(block, state.heatHits),
     }))

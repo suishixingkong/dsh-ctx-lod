@@ -12,9 +12,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { LlmRuntime, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import { foldSurface } from '@deepseek-ai/dsh-session-store'
-import { normalizeSourceSpans, ownFoldSourceOf, planFoldSpan, surfaceNodeBelongsToTurn } from '../core/spans.js'
+import { normalizeSourceSpans, ownFoldSourceOf, planFoldSpan, planSpanExact, surfaceNodeBelongsToTurn } from '../core/spans.js'
 import { indexTurns, lod1CardIdForTurn, turnOpenAt } from '../core/turn-index.js'
 import { planClosedTurnSlices } from '../core/closed-turn-slices.js'
+import { planClosedTurnBatches, type TurnBatchEntry } from '../core/turn-batching.js'
 import { wireEventText, renderLod1Card } from '../core/lod1.js'
 import { estimateTokens } from '../core/tokens.js'
 import { PERIODIC_REMINDER_KINDS } from '../core/transcript.js'
@@ -75,12 +76,23 @@ export interface Lod1SegmentReplacement {
   readonly files?: readonly import('../types.js').LodFileRef[]
 }
 
+/** One closed turn still waiting for a batched LOD1 brick. */
+export interface PendingTurnGroup {
+  readonly turnStartSeq: number
+  readonly turnEndSeq: number
+  readonly startIndex: number
+  readonly endIndex: number
+  readonly wireTokens: number
+}
+
 export interface Lod1BrickSource {
   /** One-time Fork inheritance/subscription preparation before reading views. */
   prepare?(session: Session): Promise<void>
   list(session: Session, events: readonly SessionEvent[]): readonly Lod1BrickView[]
   /** Ready intra-turn segment bricks for the currently open turn, not yet on surface. */
   listReadySegments?(session: Session, events: readonly SessionEvent[]): readonly Lod1SegmentReplacement[]
+  /** Closed turns still waiting for a batched brick (orchestrator block coalescing). */
+  listPendingTurnGroups?(session: Session, events: readonly SessionEvent[]): readonly PendingTurnGroup[]
   /** Memory-only background summary job snapshot for ctx_recall(list=true). */
   listTasks?(sessionId: string): readonly BackgroundBakeTask[]
   /** Mechanically backfill closed turns that have no formal or background brick yet. */
@@ -103,6 +115,8 @@ export interface TurnSummarizerOptions {
   readonly getRules?: (session: Session) => SolverRules | undefined
   /** Minimum original raw tokens a new interim segment must cover (default 50_000). */
   readonly minSegmentRawTokens?: number
+  /** Flush one LOD1 card per closed turn instead of batching small turns at P0 (tests). */
+  readonly forceOneCardPerTurn?: boolean
   readonly maxRetries?: number
   readonly retryBaseDelayMs?: number
   readonly retryMaxDelayMs?: number
@@ -245,6 +259,17 @@ function turnEndCompletedAt(events: readonly SessionEvent[], endSeq: number): bo
 }
 
 /**
+ * Explicit turn/end reasons decide summary eligibility; an implicitly closed
+ * turn (no turn/end event at all, e.g. power loss before the marker) keeps
+ * its crash-safe mechanical backfill.
+ */
+function turnEndAbsentOrCompleted(events: readonly SessionEvent[], endSeq: number): boolean {
+  const event = events[endSeq]
+  if (event === undefined || (event.type as string) !== 'turn/end') return true
+  return isCompletedTurnEndEvent(event)
+}
+
+/**
  * Surface nodes that belong to one turn's own LOD1 material. Formal committed
  * fold cards (whose seqs may fall inside a later turn's numeric range when
  * committed mid-turn), stale host replacements and system/message nodes are
@@ -376,6 +401,7 @@ export class TurnSummarizer implements Lod1BrickSource {
   private readonly lod0PrebakeTokens: number
   private readonly getRules: ((session: Session) => SolverRules | undefined) | undefined
   private readonly minSegmentRawTokens: number
+  private readonly forceOneCardPerTurn: boolean
   private readonly maxRetries: number
   private readonly retryBaseDelayMs: number
   private readonly retryMaxDelayMs: number
@@ -407,6 +433,7 @@ export class TurnSummarizer implements Lod1BrickSource {
     this.lod0PrebakeTokens = options.lod0PrebakeTokens ?? DEFAULT_SOLVER_RULES.lod0PrebakeTokens
     this.getRules = options.getRules
     this.minSegmentRawTokens = options.minSegmentRawTokens ?? DEFAULT_MIN_SEGMENT_RAW_TOKENS
+    this.forceOneCardPerTurn = options.forceOneCardPerTurn === true
     this.maxRetries = options.maxRetries ?? DEFAULT_TURN_SUMMARY_MAX_RETRIES
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS
     this.retryMaxDelayMs = options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS
@@ -740,8 +767,10 @@ export class TurnSummarizer implements Lod1BrickSource {
 
   /**
    * Pre-step mechanical backfill for every closed turn that has neither a
-   * formal fold nor a per-turn brick. This path performs no LLM work and no
-   * summary scheduling; it is the crash-safe invariants floor, not a baker.
+   * formal fold nor a brick. Small consecutive turns batch into one card at
+   * about P0 exactly like live closure; this path performs no LLM work and no
+   * summary scheduling except solo heavy-turn summaries, and is the crash-safe
+   * invariants floor, not a baker.
    */
   async replenishClosedTurns(
     session: Session,
@@ -767,75 +796,8 @@ export class TurnSummarizer implements Lod1BrickSource {
       // Tell the orchestrator to refresh its pre-backfill snapshot in that case.
       if (suppliedEvents !== undefined && events.length !== suppliedEvents.length) changed = true
       if (this.disposed) return
-      const state = this.stateOf(id)
-      this.mergePersisted(state, events, false, session.header?.cwd)
-      const knownEvents = [...events]
-      const surface = foldSurface(knownEvents, this.projections()).nodes.map(Number)
-      for (const turn of indexTurns(knownEvents)) {
-        signal?.throwIfAborted()
-        if (!turn.closed) continue
-        const key = turnKey(turn.startSeq, turn.endSeq)
-        if (state.bricks.has(key)) continue
-        const surfaceNodes = turnSurfaceNodes(knownEvents, surface, turn.startSeq, turn.endSeq)
-        if (surfaceNodes.length === 0) continue
-        const cardId = lod1CardIdForTurn(knownEvents, turn.startSeq)
-        if (cardId === undefined) continue
-        let plan
-        try {
-          plan = planFoldSpan({ events: knownEvents, surfaceNodes }, 0, surfaceNodes.length - 1)
-        } catch (error: unknown) {
-          this.warn('closed-turn mechanical backfill could not plan turn ' + String(turn.startSeq) + ': ' + errorMessage(error))
-          continue
-        }
-        const card = renderLod1Card({
-          events: knownEvents,
-          plan,
-          configHash: this.configHash,
-          cardId,
-          ...(session.header?.cwd === undefined ? {} : { cwd: session.header.cwd }),
-        })
-        if (card.source.kind === 'ctxlod-segment') continue
-        const measurement = measureTurnNonBodyTokens(knownEvents, turn.startSeq, turn.endSeq)
-        const record: Lod1BrickRecord = {
-          schemaVersion: 1,
-          turnStartSeq: turn.startSeq,
-          turnEndSeq: turn.endSeq,
-          lastAssistantSeq: lastAssistantSeq(knownEvents, turn.startSeq, turn.endSeq),
-          nonBodyTokens: measurement.nonBodyTokens,
-          cardTokens: card.source.cardTokens,
-          rawTokens: card.source.rawTokens,
-          // Backfill is deliberately mechanical and never calls the summarizer.
-          needsTurnSummary: false,
-          turnSummaryStatus: 'not-needed',
-          contentHash: sha256Text(card.text),
-          text: card.text,
-          sourceSpans: normalizeSourceSpans(card.source.sourceSpans).map(span => [span[0], span[1]] as [number, number]),
-          configHash: this.configHash,
-          cardId,
-          mediaRefs: card.source.mediaRefs ?? [],
-          skills: card.source.skills ?? [],
-          files: card.source.files ?? [],
-        }
-        try {
-          const appendedSeq = await withOptionalSignal(
-            safeAppendLodRecord(session, LOD1_BRICK_RECORD_TYPE, record, this.appendRecord),
-            signal,
-          )
-          const stored = (await withOptionalSignal(session.readEvents(
-            appendedSeq as unknown as Parameters<Session['readEvents']>[0],
-            (appendedSeq + 1) as unknown as Parameters<Session['readEvents']>[1],
-          ), signal))[0]
-          if (stored !== undefined) knownEvents.push(stored)
-        } catch (error: unknown) {
-          if (signal?.aborted || this.disposed) throw error
-          this.warn('could not persist mechanical closed-turn brick ' + key + ': ' + errorMessage(error))
-          continue
-        }
-        if (this.disposed) return
-        signal?.throwIfAborted()
-        state.bricks.set(key, { record, status: 'not-needed' })
-        changed = true
-      }
+      signal?.throwIfAborted()
+      changed = await this.settleClosedTurnBricks(session, this.stateOf(id), events) || changed
     }).catch((error: unknown) => {
       if (!signal?.aborted && !this.disposed) {
         this.warn('closed-turn mechanical backfill failed: ' + errorMessage(error))
@@ -1029,7 +991,9 @@ export class TurnSummarizer implements Lod1BrickSource {
         endIndex,
         p0Tokens: this.lod0PrebakeTokensFor(session),
       })
-      if (slices.length > 1) {
+      // A degenerate tiny P0 or explicit one-card-per-turn mode never slices:
+      // every closed turn settles through the shared batched factory below.
+      if (slices.length > 1 && !this.forceOneCardPerTurn && this.lod0PrebakeTokensFor(session) >= 20) {
         // Oversized closed turn: persist one canonical brick per P0-sized slice.
         // Each slice is causally aligned and shares the turn's natural L1 id so
         // ctx_recall(id) can expand to the union of all slice spans.
@@ -1078,28 +1042,177 @@ export class TurnSummarizer implements Lod1BrickSource {
         this.markEndHandled(sessionId, endSeq)
         return
       }
-      const plan = slices[0] === undefined
-        ? planFoldSpan({ events, surfaceNodes }, 0, surfaceNodes.length - 1)
-        : planFoldSpan({ events, surfaceNodes: allSurfaceNodes }, slices[0].startIndex, slices[0].endIndex)
+      // Light and solo turns settle through the shared batched brick factory.
+      // Oversized sliced turns already persisted their per-slice bricks above.
+      this.markEndHandled(sessionId, endSeq)
+      await this.settleClosedTurnBricks(session, state, events)
+    } finally {
+      this.inProgressEnds.delete(marker)
+    }
+  }
+
+  /**
+   * Shared batched brick settlement for closed turns without a brick yet.
+   *
+   * Consecutive light turns accumulate into one archive card once their
+   * combined wire-visible raw volume reaches about P0; oversized turns are
+   * sliced per P0, heavy turns (non-body above the summary threshold) are
+   * archived solo with a turn summary, and a trailing remainder below P0
+   * stays pending for future turns. No LLM is called here except per-turn
+   * summaries for solo heavy bricks.
+   */
+  private async settleClosedTurnBricks(
+    session: Session,
+    state: FactoryState,
+    suppliedEvents?: readonly SessionEvent[],
+  ): Promise<boolean> {
+    const events = suppliedEvents ?? await session.readEvents()
+    if (this.disposed) return false
+    this.mergePersisted(state, events, true, session.header?.cwd)
+    const cwd = session.header?.cwd
+    const knownEvents = [...events]
+    const p0 = this.lod0PrebakeTokensFor(session)
+    const summaryThreshold = this.turnSummaryThresholdFor(session)
+    const surface = foldSurface(knownEvents, this.projections()).nodes.map(Number)
+
+    interface Candidate {
+      readonly ordinal: number
+      readonly turnKey: string
+      readonly startSeq: number
+      readonly endSeq: number
+      readonly firstIndex: number
+      readonly lastIndex: number
+      readonly wireTokens: number
+      readonly selfContiguous: boolean
+      readonly heavy: boolean
+      readonly nonBodyTokens: number
+      readonly surfaceNodes: number[]
+      readonly allSurfaceNodes: number[]
+      readonly startIndex: number
+      readonly endIndex: number
+    }
+    const candidates: Candidate[] = []
+    const slicedStarts = new Set<number>()
+    const heavyStarts = new Set<number>()
+    const indexByStart = new Map<number, number>()
+    for (const record of state.bricks.values()) {
+      // Turns already archived as slices are complete; never re-batch them.
+      if (record.record.sliceIndex !== undefined) slicedStarts.add(record.record.turnStartSeq)
+    }
+    for (const turn of indexTurns(knownEvents)) {
+      if (!turn.closed) continue
+      // Explicit aborted/errored/interrupted turn ends never persist a partial
+      // brick, even when a later completed turn triggers this settlement.
+      // Implicitly closed turns (no turn/end event) keep mechanical backfill.
+      if (!turnEndAbsentOrCompleted(knownEvents, turn.endSeq)) continue
+      if (state.bricks.has(turnKey(turn.startSeq, turn.endSeq))) continue
+      if (slicedStarts.has(turn.startSeq)) continue
+      const surfaceNodes = turnSurfaceNodes(knownEvents, surface, turn.startSeq, turn.endSeq)
+      if (surfaceNodes.length === 0) continue
+      if (lod1CardIdForTurn(knownEvents, turn.startSeq) === undefined) continue
+      const allSurfaceNodes = surface
+      const startIndex = allSurfaceNodes.indexOf(surfaceNodes[0] as number)
+      const endIndex = allSurfaceNodes.indexOf(surfaceNodes[surfaceNodes.length - 1] as number)
+      if (startIndex < 0 || endIndex < startIndex) continue
+      let wireTokens = 0
+      for (const seq of surfaceNodes) {
+        const event = knownEvents[seq]
+        if (event === undefined || ownFoldSourceOf(event) !== undefined) continue
+        wireTokens += estimateTokens(wireEventText(event))
+      }
+      const measurement = measureTurnNonBodyTokens(knownEvents, turn.startSeq, turn.endSeq)
+      const heavy = measurement.nonBodyTokens > summaryThreshold
+      const candidate: Candidate = {
+        ordinal: turn.ordinal,
+        turnKey: turnKey(turn.startSeq, turn.endSeq),
+        startSeq: turn.startSeq,
+        endSeq: turn.endSeq,
+        firstIndex: startIndex,
+        lastIndex: endIndex,
+        wireTokens,
+        selfContiguous: surfaceNodes.every((seq, position) =>
+          position === 0 || seq === (surfaceNodes[position - 1] as number) + 1),
+        heavy,
+        nonBodyTokens: measurement.nonBodyTokens,
+        surfaceNodes,
+        allSurfaceNodes,
+        startIndex,
+        endIndex,
+      }
+      const index = candidates.length
+      candidates.push(candidate)
+      indexByStart.set(turn.startSeq, index)
+      if (heavy) heavyStarts.add(turn.startSeq)
+    }
+
+    // Oversized light turns are sliced at closure exactly as before; classify
+    // them here so the batch planner archives each slice set immediately. A
+    // degenerate tiny P0 or an explicit one-card-per-turn mode never slices.
+    const sliceGate = this.forceOneCardPerTurn || p0 < 20
+      ? Number.POSITIVE_INFINITY
+      : p0 * 1.2
+    for (const candidate of candidates) {
+      if (candidate.heavy || candidate.wireTokens <= sliceGate) continue
+      const slices = planClosedTurnSlices({
+        events: knownEvents,
+        surfaceNodes: candidate.allSurfaceNodes,
+        nodeTokens: candidate.allSurfaceNodes.map(seq =>
+          estimateTokens(wireEventText(knownEvents[seq] as SessionEvent))),
+        startIndex: candidate.startIndex,
+        endIndex: candidate.endIndex,
+        p0Tokens: p0,
+      })
+      if (slices.length > 1) slicedStarts.add(candidate.startSeq)
+    }
+
+    const entries: TurnBatchEntry[] = candidates.map(candidate => ({
+      turnStartSeq: candidate.startSeq,
+      turnEndSeq: candidate.endSeq,
+      ordinal: candidate.ordinal,
+      startIndex: candidate.startIndex,
+      endIndex: candidate.endIndex,
+      wireTokens: candidate.wireTokens,
+    }))
+    const batchPlan = planClosedTurnBatches(entries, slicedStarts, heavyStarts, {
+      p0Tokens: p0,
+      forceSolo: this.forceOneCardPerTurn,
+    })
+    if (process.env.CTXLOD_DEBUG) console.log('DBG_PLAN', JSON.stringify({ p0, wire: entries.map(e => e.wireTokens), batchPlan }))
+
+    let changed = false
+
+    const persistSoloTurnBrick = async (candidate: Candidate): Promise<void> => {
+      const cardId = lod1CardIdForTurn(knownEvents, candidate.startSeq)
+      if (cardId === undefined) return
+      let plan
+      try {
+        // Exact-range plan: frozen brick spans must match the solver's
+        // per-block measurement, so solo cards never expand across turns.
+        plan = planSpanExact({ events: knownEvents, surfaceNodes: candidate.allSurfaceNodes },
+          candidate.startIndex, candidate.endIndex)
+      } catch {
+        return
+      }
+      // Causal alignment may widen a solo turn's range (orphan tool results,
+      // mid-turn fold cards); the widened plan is exactly what a direct commit
+      // would use, so the brick keeps the plan's real spans.
       const card = renderLod1Card({
-        events,
+        events: knownEvents,
         plan,
         configHash: this.configHash,
         cardId,
-        ...(session.header?.cwd === undefined ? {} : { cwd: session.header.cwd }),
+        ...(cwd === undefined ? {} : { cwd }),
       })
-      const measurement = measureTurnNonBodyTokens(events, range.startSeq, range.endSeq)
-      const needsTurnSummary = measurement.nonBodyTokens > this.turnSummaryThresholdFor(session)
       const record: Lod1BrickRecord = {
         schemaVersion: 1,
-        turnStartSeq: range.startSeq,
-        turnEndSeq: range.endSeq,
-        lastAssistantSeq: lastAssistantSeq(events, range.startSeq, range.endSeq),
-        nonBodyTokens: measurement.nonBodyTokens,
+        turnStartSeq: candidate.startSeq,
+        turnEndSeq: candidate.endSeq,
+        lastAssistantSeq: lastAssistantSeq(knownEvents, candidate.startSeq, candidate.endSeq),
+        nonBodyTokens: candidate.nonBodyTokens,
         cardTokens: card.source.cardTokens,
         rawTokens: card.source.rawTokens,
-        needsTurnSummary,
-        turnSummaryStatus: needsTurnSummary ? 'pending' : 'not-needed',
+        needsTurnSummary: candidate.heavy,
+        turnSummaryStatus: candidate.heavy ? 'pending' : 'not-needed',
         contentHash: sha256Text(card.text),
         text: card.text,
         sourceSpans: normalizeSourceSpans(card.source.sourceSpans).map(span => [span[0], span[1]] as [number, number]),
@@ -1112,16 +1225,166 @@ export class TurnSummarizer implements Lod1BrickSource {
       try {
         await safeAppendLodRecord(session, LOD1_BRICK_RECORD_TYPE, record, this.appendRecord)
       } catch (error: unknown) {
-        this.warn('could not persist LOD1 brick for turn ' + key + ': ' + errorMessage(error))
+        this.warn('could not persist LOD1 brick for turn ' + candidate.turnKey + ': ' + errorMessage(error))
+        return
       }
       if (this.disposed) return
+      changed = true
       const brick: MutableBrick = { record, status: record.turnSummaryStatus }
-      state.bricks.set(key, brick)
-      this.markEndHandled(sessionId, endSeq)
-      if (needsTurnSummary) this.enqueueSummary(state, sessionId, session, brick)
-    } finally {
-      this.inProgressEnds.delete(marker)
+      state.bricks.set(candidate.turnKey, brick)
+      if (candidate.heavy) this.enqueueSummary(state, String(session.id), session, brick)
     }
+
+    const persistSliceBricks = async (candidate: Candidate): Promise<void> => {
+      const cardId = lod1CardIdForTurn(knownEvents, candidate.startSeq)
+      if (cardId === undefined) return
+      const nodeTokens = candidate.allSurfaceNodes.map(seq =>
+        estimateTokens(wireEventText(knownEvents[seq] as SessionEvent)))
+      const slices = planClosedTurnSlices({
+        events: knownEvents,
+        surfaceNodes: candidate.allSurfaceNodes,
+        nodeTokens,
+        startIndex: candidate.startIndex,
+        endIndex: candidate.endIndex,
+        p0Tokens: p0,
+      })
+      if (slices.length <= 1) {
+        await persistSoloTurnBrick(candidate)
+        return
+      }
+      for (let sliceIndex = 0; sliceIndex < slices.length; sliceIndex += 1) {
+        const slice = slices[sliceIndex] as (typeof slices)[number]
+        let plan
+        try {
+          plan = planSpanExact({ events: knownEvents, surfaceNodes: candidate.allSurfaceNodes },
+            slice.startIndex, slice.endIndex)
+        } catch {
+          continue
+        }
+        if (plan.startIndex !== slice.startIndex || plan.endIndex !== slice.endIndex) continue
+        const card = renderLod1Card({
+          events: knownEvents,
+          plan,
+          configHash: this.configHash,
+          cardId,
+          ...(cwd === undefined ? {} : { cwd }),
+        })
+        const record: Lod1BrickRecord = {
+          schemaVersion: 1,
+          turnStartSeq: candidate.startSeq,
+          turnEndSeq: candidate.endSeq,
+          lastAssistantSeq: lastAssistantSeq(knownEvents, candidate.startSeq, candidate.endSeq),
+          nonBodyTokens: slice.wireTokens,
+          cardTokens: card.source.cardTokens,
+          rawTokens: card.source.rawTokens,
+          needsTurnSummary: false,
+          turnSummaryStatus: 'not-needed',
+          contentHash: sha256Text(card.text),
+          text: card.text,
+          sourceSpans: normalizeSourceSpans(card.source.sourceSpans).map(span => [span[0], span[1]] as [number, number]),
+          configHash: this.configHash,
+          cardId,
+          sliceIndex: sliceIndex + 1,
+          sliceCount: slices.length,
+          mediaRefs: card.source.mediaRefs ?? [],
+          skills: card.source.skills ?? [],
+          files: card.source.files ?? [],
+        }
+        try {
+          await safeAppendLodRecord(session, LOD1_BRICK_RECORD_TYPE, record, this.appendRecord)
+        } catch (error: unknown) {
+          this.warn('could not persist LOD1 slice brick ' + candidate.turnKey
+            + ' #' + String(sliceIndex + 1) + ': ' + errorMessage(error))
+          continue
+        }
+        if (this.disposed) return
+        changed = true
+        state.bricks.set(candidate.turnKey + ':' + String(sliceIndex + 1), { record, status: 'not-needed' })
+      }
+    }
+
+    const persistBatchBrick = async (first: Candidate, last: Candidate, wireTokens: number): Promise<boolean> => {
+      const cardId = lod1CardIdForTurn(knownEvents, first.startSeq)
+      if (cardId === undefined) return false
+      let plan
+      try {
+        plan = planSpanExact({ events: knownEvents, surfaceNodes: first.allSurfaceNodes },
+          first.startIndex, last.endIndex)
+      } catch {
+        return false
+      }
+      if (plan.startIndex !== first.startIndex || plan.endIndex !== last.endIndex) return false
+      const card = renderLod1Card({
+        events: knownEvents,
+        plan,
+        configHash: this.configHash,
+        cardId,
+        ...(cwd === undefined ? {} : { cwd }),
+      })
+      const nonBodyTokens = candidates
+        .slice(indexByStart.get(first.startSeq) as number, (indexByStart.get(last.startSeq) as number) + 1)
+        .reduce((sum, candidate) => sum + candidate.nonBodyTokens, 0)
+      const record: Lod1BrickRecord = {
+        schemaVersion: 1,
+        turnStartSeq: first.startSeq,
+        turnEndSeq: last.endSeq,
+        lastAssistantSeq: lastAssistantSeq(knownEvents, first.startSeq, last.endSeq),
+        nonBodyTokens,
+        cardTokens: card.source.cardTokens,
+        rawTokens: card.source.rawTokens,
+        needsTurnSummary: false,
+        turnSummaryStatus: 'not-needed',
+        contentHash: sha256Text(card.text),
+        text: card.text,
+        sourceSpans: normalizeSourceSpans(card.source.sourceSpans).map(span => [span[0], span[1]] as [number, number]),
+        configHash: this.configHash,
+        cardId,
+        mediaRefs: card.source.mediaRefs ?? [],
+        skills: card.source.skills ?? [],
+        files: card.source.files ?? [],
+      }
+      try {
+        await safeAppendLodRecord(session, LOD1_BRICK_RECORD_TYPE, record, this.appendRecord)
+      } catch (error: unknown) {
+        this.warn('could not persist batched LOD1 brick ' + first.turnKey + '..' + last.turnKey + ': ' + errorMessage(error))
+        return false
+      }
+      if (this.disposed) return true
+      changed = true
+      state.bricks.set(turnKey(first.startSeq, last.endSeq), { record, status: 'not-needed' })
+      return true
+    }
+
+    // Slice sets first: they are immediate per-slice archives.
+    for (const index of batchPlan.soloSlices) {
+      await persistSliceBricks(candidates[index] as Candidate)
+      if (this.disposed) return changed
+    }
+    // Heavy turns archive solo with a turn summary.
+    for (const index of batchPlan.soloHeavies) {
+      await persistSoloTurnBrick(candidates[index] as Candidate)
+      if (this.disposed) return changed
+    }
+    // Barrier-broken turns keep the one-card-per-turn fallback.
+    for (const index of batchPlan.soloOthers) {
+      await persistSoloTurnBrick(candidates[index] as Candidate)
+      if (this.disposed) return changed
+    }
+    // Complete light runs flush as one batched card per run; a failed batch
+    // write falls back to per-turn bricks so no run is ever lost.
+    for (const batch of batchPlan.flush) {
+      const first = candidates[batch.first] as Candidate
+      const last = candidates[batch.last - 1] as Candidate
+      const ok = await persistBatchBrick(first, last, batch.wireTokens)
+      if (!ok) {
+        for (let index = batch.first; index < batch.last; index += 1) {
+          await persistSoloTurnBrick(candidates[index] as Candidate)
+          if (this.disposed) return changed
+        }
+      }
+      if (this.disposed) return changed
+    }
+    return changed
   }
 
   private markEndHandled(sessionId: string, endSeq: number): void {
@@ -1379,6 +1642,42 @@ export class TurnSummarizer implements Lod1BrickSource {
       a.record.turnStartSeq - b.record.turnStartSeq
       || a.record.turnEndSeq - b.record.turnEndSeq
       || (a.record.sliceIndex ?? 0) - (b.record.sliceIndex ?? 0))
+  }
+
+  /**
+   * Closed-turn surface groups still waiting for a batched brick. The
+   * orchestrator coalesces these raw blocks so an emergency LOO fold covers
+   * the whole group instead of churning per-turn cards.
+   */
+  listPendingTurnGroups(session: Session, events: readonly SessionEvent[]): PendingTurnGroup[] {
+    if (this.disposed || !this.guard.isManaged(session)) return []
+    const state = this.stateOf(String(session.id))
+    this.mergePersisted(state, events, false, session.header?.cwd)
+    const surface = foldSurface(events, this.projections()).nodes.map(Number)
+    const groups: PendingTurnGroup[] = []
+    for (const turn of indexTurns(events)) {
+      if (!turn.closed) continue
+      if (state.bricks.has(turnKey(turn.startSeq, turn.endSeq))) continue
+      const surfaceNodes = turnSurfaceNodes(events, surface, turn.startSeq, turn.endSeq)
+      if (surfaceNodes.length === 0) continue
+      const firstIndex = surface.indexOf(surfaceNodes[0] as number)
+      const lastIndex = surface.indexOf(surfaceNodes[surfaceNodes.length - 1] as number)
+      if (firstIndex < 0 || lastIndex < firstIndex) continue
+      let wireTokens = 0
+      for (const seq of surfaceNodes) {
+        const event = events[seq]
+        if (event === undefined || ownFoldSourceOf(event) !== undefined) continue
+        wireTokens += estimateTokens(wireEventText(event))
+      }
+      groups.push({
+        turnStartSeq: turn.startSeq,
+        turnEndSeq: turn.endSeq,
+        startIndex: firstIndex,
+        endIndex: lastIndex,
+        wireTokens,
+      })
+    }
+    return groups.sort((a, b) => a.startIndex - b.startIndex || a.endIndex - b.endIndex)
   }
 
   listReadySegments(session: Session, events: readonly SessionEvent[]): readonly Lod1SegmentReplacement[] {
