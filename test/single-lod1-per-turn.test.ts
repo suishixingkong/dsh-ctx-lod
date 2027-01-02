@@ -143,6 +143,7 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
       logger: harness.ctx.logger,
       thresholdTokens: 50_000,
       lod0PrebakeTokens: 150_000,
+      forceOneCardPerTurn: true,
       maxRetries: 0,
     })
     const orchestrator = new Orchestrator(harness.ctx, {
@@ -434,6 +435,7 @@ describe('one formal LOD1 per closed turn (interim ctxlod-segment final merger)'
       logger: harness.ctx.logger,
       thresholdTokens: 50_000,
       lod0PrebakeTokens: 150_000,
+      forceOneCardPerTurn: true,
       maxRetries: 0,
     })
     const orchestrator = new Orchestrator(harness.ctx, {

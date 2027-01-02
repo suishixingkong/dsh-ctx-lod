@@ -204,6 +204,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       configHash: 'cfg',
       logger: { warn() {} },
       thresholdTokens: 100,
+      forceOneCardPerTurn: true,
       maxRetries: 0,
     })
     await summarizer.handleTurnEnd(parent, (await parent.readEvents())[end1] as any)
@@ -760,7 +761,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       },
     })
     const parentSummarizer = new TurnSummarizer({ llm: fake as any }, {
-      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000, maxRetries: 0,
+      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000, forceOneCardPerTurn: true, maxRetries: 0,
     })
     await parentSummarizer.handleTurnEnd(parent, (await parent.readEvents())[end1] as any)
     await waitFor(async () => restoredTurnSummaries(await parent.readEvents()).size === 1)
@@ -782,7 +783,7 @@ describe('zero-rebake Fork sidecar inheritance', () => {
       listSessions: () => [parent, child],
     }
     const childSummarizer = new TurnSummarizer({ llm: fake as any }, {
-      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000, maxRetries: 0, forkLookup: lookup,
+      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000, forceOneCardPerTurn: true, maxRetries: 0, forkLookup: lookup,
     })
     const harness = createForkHarness()
     const orchestrator = new Orchestrator(harness.ctx, {

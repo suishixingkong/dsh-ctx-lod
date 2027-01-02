@@ -41,7 +41,7 @@ describe('crash recovery and natural numbering', () => {
     const turns = indexTurns(await session.readEvents())
     expect(turns[0]).toMatchObject({ ordinal: 1, startSeq: first, closed: true, closeReason: 'implicit' })
     const fake = createFakeLlm({ plan: async function* () { throw new Error('mechanical backfill must not call a model') } })
-    const summarizer = new TurnSummarizer({ llm: fake as any }, { guard, configHash: 'cfg', logger: { warn() {} }, maxRetries: 0 })
+    const summarizer = new TurnSummarizer({ llm: fake as any }, { guard, configHash: 'cfg', logger: { warn() {} }, maxRetries: 0, forceOneCardPerTurn: true })
     expect(await summarizer.replenishClosedTurns(session, await session.readEvents())).toBe(true)
     expect(fake.calls).toHaveLength(0)
     const bricks = restoredLod1Bricks(await session.readEvents())

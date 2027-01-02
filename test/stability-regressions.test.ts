@@ -637,7 +637,7 @@ describe('migrated L1 card id collisions and duplicate archive lookup', () => {
     const targetTurn = turns[13]!
     const fake = createFakeLlm({ efforts: [], plan: async function* () { throw new Error('backfill must not call LLM') } })
     const summarizer = new TurnSummarizer({ llm: fake }, {
-      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 1_000_000,
+      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 1_000_000, forceOneCardPerTurn: true,
     })
     try {
       await summarizer.replenishClosedTurns(session, await session.readEvents() as any)

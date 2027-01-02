@@ -189,6 +189,7 @@ describe('per-turn brick factory and hot-prefix turn summaries', () => {
       // Static fallback would trigger a summary for this small turn; the
       // per-session resolved rule must win instead.
       thresholdTokens: 1,
+      forceOneCardPerTurn: true,
       getRules: () => ({
         ...DEFAULT_SOLVER_RULES,
         turnSummaryThresholdTokens: 1_000_000,
@@ -215,6 +216,8 @@ describe('per-turn brick factory and hot-prefix turn summaries', () => {
       configHash: 'cfg',
       logger: { warn() {} },
       thresholdTokens: 50_000,
+      // One-turn-per-card mode: every light run flushes immediately.
+      forceOneCardPerTurn: true,
     })
     const surfaceBefore = [...session.surface.nodes]
     await factory.handleTurnEnd(session, span.endEvent)
@@ -256,7 +259,7 @@ describe('per-turn brick factory and hot-prefix turn summaries', () => {
     const span = appendTurn(session, 1)
     const fake = createFakeLlm({ efforts: [], plan: () => { throw new Error('should not call LLM') } })
     const first = new TurnSummarizer({ llm: fake as any }, {
-      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000,
+      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000, forceOneCardPerTurn: true,
     })
     await first.handleTurnEnd(session, span.endEvent)
     first.dispose()
@@ -281,7 +284,7 @@ describe('per-turn brick factory and hot-prefix turn summaries', () => {
     const span = appendTurn(session, 1)
     const fake = createFakeLlm({ efforts: [], plan: () => { throw new Error('should not call LLM') } })
     const factory = new TurnSummarizer({ llm: fake as any }, {
-      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000,
+      guard, configHash: 'cfg', logger: { warn() {} }, thresholdTokens: 50_000, forceOneCardPerTurn: true,
     })
     await factory.handleTurnEnd(session, span.endEvent)
     const record = restoredLod1Bricks(await session.readEvents())[0]!

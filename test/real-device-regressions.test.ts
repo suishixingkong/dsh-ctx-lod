@@ -197,6 +197,7 @@ describe('real-device regressions: mid-turn formal folds never belong to the clo
       configHash: 'cfg',
       logger: { warn() {} },
       thresholdTokens: 50_000,
+      forceOneCardPerTurn: true,
       maxRetries: 0,
     })
     try {
@@ -392,6 +393,7 @@ describe('real-device regressions: system/host context is not work-process non-b
       configHash: 'cfg',
       logger: { warn() {} },
       thresholdTokens: 50_000,
+      forceOneCardPerTurn: true,
       maxRetries: 0,
     })
     try {
