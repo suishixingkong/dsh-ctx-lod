@@ -377,6 +377,20 @@ function finalizePlan(input: FoldSurfaceInput, startIndex: number, endIndex: num
 }
 
 /**
+ * Plan a source interval for folding surface nodes [startIndex..endIndex]
+ * without causal-boundary expansion: the returned plan covers exactly the
+ * requested range. Callers that need call/result-pair alignment use
+ * `planFoldSpan` instead; batched brick factories use this so their frozen
+ * spans always match the solver's per-block measurement.
+ */
+export function planSpanExact(input: FoldSurfaceInput, startIndex: number, endIndex: number): FoldSpanPlan {
+  if (!Number.isInteger(startIndex) || !Number.isInteger(endIndex) || startIndex < 0 || endIndex >= input.surfaceNodes.length || startIndex > endIndex) {
+    throw new RangeError('planSpanExact: invalid surface index range ' + String(startIndex) + '..' + String(endIndex))
+  }
+  return finalizePlan(input, startIndex, endIndex, spansForIndices(input, startIndex, endIndex))
+}
+
+/**
  * Plan a source interval for folding surface nodes [startIndex..endIndex].
  * The range is expanded until every known tool call/result pair is fully inside
  * (callId matching first; raw call/result counts only break ambiguous edges).
