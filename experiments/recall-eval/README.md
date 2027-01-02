@@ -142,3 +142,57 @@ minimax/space-bunny 更像一次到位（1–2 次）。所有场景 `factHidden
 找回被切片卡覆盖的原文事实；代价是「事实在中段切片」时召回次数上升，与多卡场景规律一致。
 明细见 `recall-eval-sliced-result.json`。
 
+---
+
+# 批量归档召回评测套件（run-recall-eval-suite.mjs，回归用）
+
+批量 LOD1 改造（多个连续小轮合并成**一张**跨轮归档卡）之后的长上下文召回回归套件。
+场景构建在 `suite-scenarios.mjs`，统一入口 `run-recall-eval-suite.mjs`；`dry-run.mjs`
+不调 LLM，只校验每个场景的事实确实被归档（`factHidden=true`）、卡片数符合预期。
+
+## 场景（6 类归档形态）
+
+| 场景 | 考察点 | 埋点事实 |
+| --- | --- | --- |
+| `multi-card-which-turn` | 7 张单轮卡里挑出正确的那张 | `RETRY_TIMEOUT_MS = 3750` |
+| `batched-card-fact` | 3 个连续轮合并成 1 张批量卡，事实在中轮的工具输出里 | `SESSION_TOKEN_TTL = 1800` |
+| `batched-multi-hop` | 同一张批量卡内跨两轮拼两个事实（多跳） | `MAX_UPLOAD_MB = 64` + `RATE_LIMIT_QPS = 120` |
+| `batched-among-singles` | 批量卡混在 4 张单卡里，另有 `CACHE_LINE_BYTES_V2` 相似干扰项 | `CACHE_LINE_BYTES = 128` |
+| `sliced-card-middle` | 单超长闭合轮切成 6 张共享 L1-1 切片卡，事实在中段切片 | `SLICED_SUITE_FACT = 424242` |
+| `long-noise-persistence` | 事实在最早一张卡里，被 12 张长噪声卡 + live 噪声压在最前 | `EARLY_LEDGER_CHECKSUM = 991_773` |
+
+每个问题记录：`answeredCorrectly`（正则判答对）、`ctxRecallCalls`（ctx_recall 次数）、
+`llmTurns`（LLM 往返轮数）、`recallArgs`（每次召回参数）、`recallReturnedFact`
+（召回输出命中事实行；注意 query 高亮 `【】` 可能截断行匹配，false 不必然代表没召回，
+以答案正误为准）、`factHidden`（事实确实不在模型上下文）。
+
+## 运行
+
+```bash
+node experiments/recall-eval/dry-run.mjs                                   # 不调 LLM，校验场景
+EVAL_MODEL=minimax-m3.1-flash EVAL_REPEATS=2 node experiments/recall-eval/run-recall-eval-suite.mjs
+```
+
+环境变量：`EVAL_BASE_URL`（默认 `http://127.0.0.1:7863/v1`）、`EVAL_API_KEY`、
+`EVAL_MODEL`（默认 `minimax-m3.1-flash`，避开易 429 的 deepseek-v4.1-flash）、
+`EVAL_REPEATS`、`EVAL_OUT`（输出文件后缀，默认 `suite`）。
+
+输出：`recall-eval-<EVAL_OUT>-result.json`（逐次明细）与
+`recall-eval-<EVAL_OUT>-report.md`（markdown 汇总表），可直接作为回归基线对比。
+
+## 基线结果（minimax-m3.1-flash × 2 次/场景 = 12 次）
+
+| 场景 | 答对 | 召回命中 | ctx_recall 次数 |
+| --- | --- | --- | --- |
+| multi-card-which-turn | 2/2 | 2/2 | 1,1 |
+| batched-card-fact | 2/2 | 0/2（高亮截断所致，答案正确） | 1,1 |
+| batched-multi-hop | 2/2 | 2/2 | 2,2 |
+| batched-among-singles | 2/2 | 2/2 | 3,3 |
+| sliced-card-middle | 2/2 | 1/2 | 2,2 |
+| long-noise-persistence | 2/2 | 2/2 | 1,1 |
+
+结论：**批量归档（多轮合并成一张卡）不破坏召回**——模型能通过
+`ctx_recall(id="L1-N", query=...)` / 纯 `query` / 逐段 `seq` 找回批量卡内任意一轮的
+事实；批量卡内的多跳与相似干扰项场景同样全部答对。明细见
+`recall-eval-suite-result.json`。
+

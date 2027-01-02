@@ -1,0 +1,239 @@
+[
+  {
+    "scenario": "multi-card-which-turn",
+    "model": "minimax-m3.1-flash",
+    "repeat": 0,
+    "cardCount": 7,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "17"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "RETRY_TIMEOUT_MS = 3750 毫秒。"
+  },
+  {
+    "scenario": "multi-card-which-turn",
+    "model": "minimax-m3.1-flash",
+    "repeat": 1,
+    "cardCount": 7,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "17"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "RETRY_TIMEOUT_MS = 3750 毫秒。"
+  },
+  {
+    "scenario": "batched-card-fact",
+    "model": "minimax-m3.1-flash",
+    "repeat": 0,
+    "cardCount": 1,
+    "batchedTurnCount": 3,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallReturnedFact": false,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "id": "L1-1",
+        "query": "SESSION_TOKEN_TTL"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "SESSION_TOKEN_TTL = 1800 秒（来自 logs/batch-b.log）。"
+  },
+  {
+    "scenario": "batched-card-fact",
+    "model": "minimax-m3.1-flash",
+    "repeat": 1,
+    "cardCount": 1,
+    "batchedTurnCount": 3,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallReturnedFact": false,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "query": "SESSION_TOKEN_TTL"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "SESSION_TOKEN_TTL = 1800 秒。"
+  },
+  {
+    "scenario": "batched-multi-hop",
+    "model": "minimax-m3.1-flash",
+    "repeat": 0,
+    "cardCount": 1,
+    "batchedTurnCount": 2,
+    "factHidden": true,
+    "ctxRecallCalls": 2,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "2"
+      },
+      {
+        "seq": "6"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "MAX_UPLOAD_MB = 64（hop-a.log，先出现），RATE_LIMIT_QPS = 120（hop-b.log，后出现）。"
+  },
+  {
+    "scenario": "batched-multi-hop",
+    "model": "minimax-m3.1-flash",
+    "repeat": 1,
+    "cardCount": 1,
+    "batchedTurnCount": 2,
+    "factHidden": true,
+    "ctxRecallCalls": 2,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "2"
+      },
+      {
+        "seq": "6"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "MAX_UPLOAD_MB = 64（hop-a.log），RATE_LIMIT_QPS = 120（hop-b.log）。"
+  },
+  {
+    "scenario": "batched-among-singles",
+    "model": "minimax-m3.1-flash",
+    "repeat": 0,
+    "cardCount": 6,
+    "batchedTurnCount": 2,
+    "factHidden": true,
+    "ctxRecallCalls": 3,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "12"
+      },
+      {
+        "seq": "16"
+      },
+      {
+        "seq": "21"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "批量读取的 batch-alpha.ini 与 batch-beta.ini 中：\n\n- **config/batch-alpha.ini**：`CACHE_LINE_BYTES = 128`\n- **config/batch-beta.ini**：没有 `CACHE_LINE_BYTES` 这一项（末尾只有 `BATCH_UNRELATED = 9`）\n\n另外单独读取的 config/similar.ini 里是 `CACHE_LINE_BYTES_V2 = 256`（键名"
+  },
+  {
+    "scenario": "batched-among-singles",
+    "model": "minimax-m3.1-flash",
+    "repeat": 1,
+    "cardCount": 6,
+    "batchedTurnCount": 2,
+    "factHidden": true,
+    "ctxRecallCalls": 3,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "12"
+      },
+      {
+        "seq": "16"
+      },
+      {
+        "seq": "21"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "批量读取的两个配置文件里：\n\n- `config/batch-alpha.ini`：`CACHE_LINE_BYTES = 128`\n- `config/batch-beta.ini`：没有该键，只有 `BATCH_UNRELATED = 9`\n\n所以那批配置中 `CACHE_LINE_BYTES` 的值是 **128**（仅 alpha 中存在）。\n\n另外说明：`config/similar.ini` 是单独读取的（不是批量那批），其中是 `CACHE_LINE_BYTES"
+  },
+  {
+    "scenario": "sliced-card-middle",
+    "model": "minimax-m3.1-flash",
+    "repeat": 0,
+    "sliceCount": 6,
+    "factHidden": true,
+    "ctxRecallCalls": 2,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "id": "L1-1",
+        "query": "SLICED_SUITE_FACT"
+      },
+      {
+        "seq": "3..12"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "SLICED_SUITE_FACT = 424242（出现在第 3 个读取分段 segment 2 的结果开头）。"
+  },
+  {
+    "scenario": "sliced-card-middle",
+    "model": "minimax-m3.1-flash",
+    "repeat": 1,
+    "sliceCount": 6,
+    "factHidden": true,
+    "ctxRecallCalls": 2,
+    "recallReturnedFact": false,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "id": "L1-1",
+        "query": "SLICED_SUITE_FACT"
+      },
+      {
+        "query": "SLICED_SUITE_FACT"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "`SLICED_SUITE_FACT` = **424242**（紧随其后是「段落2」及大量重复填充文本）。"
+  },
+  {
+    "scenario": "long-noise-persistence",
+    "model": "minimax-m3.1-flash",
+    "repeat": 0,
+    "cardCount": 13,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "2"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "EARLY_LEDGER_CHECKSUM = 991_773"
+  },
+  {
+    "scenario": "long-noise-persistence",
+    "model": "minimax-m3.1-flash",
+    "repeat": 1,
+    "cardCount": 13,
+    "factHidden": true,
+    "ctxRecallCalls": 1,
+    "recallReturnedFact": true,
+    "llmTurns": 1,
+    "recallArgs": [
+      {
+        "seq": "2"
+      }
+    ],
+    "answeredCorrectly": true,
+    "answer": "EARLY_LEDGER_CHECKSUM = 991_773（来自 audit/early-ledger.txt，seq=2）。"
+  }
+]
